@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>已被人生工作台拦截</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg-grad: radial-gradient(circle at top, #e0f2fe, #f8fafc 62%);
+      --card: rgba(255, 255, 255, 0.94);
+      --surface-sub: #f8fafc;
+      --border: rgba(15, 23, 42, 0.12);
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #0284c7;
+      --accent-text: #ffffff;
+      --btn-sec-bg: rgba(15, 23, 42, 0.08);
+      --badge-bg: rgba(225, 29, 72, 0.12);
+      --badge-text: #e11d48;
+    }
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --bg-grad: radial-gradient(circle at top, #172554, #090e1a 60%);
+      --card: rgba(20, 28, 48, 0.9);
+      --surface-sub: rgba(15, 23, 42, 0.72);
+      --border: rgba(148, 163, 184, 0.2);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-text: #082f49;
+      --btn-sec-bg: rgba(148, 163, 184, 0.18);
+      --badge-bg: rgba(251, 113, 133, 0.16);
+      --badge-text: #fb7185;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: var(--bg-grad);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+    }
+    .card {
+      width: min(560px, 92vw);
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px;
+      box-shadow: 0 18px 42px rgba(15, 23, 42, 0.12);
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--badge-bg);
+      color: var(--badge-text);
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+    h1 { margin: 0 0 10px; font-size: 22px; }
+    p { margin: 0 0 18px; color: var(--muted); line-height: 1.6; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: 10px 15px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--accent);
+      color: var(--accent-text);
+    }
+    button.sec { background: var(--btn-sec-bg); color: var(--text); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .panel {
+      display: none;
+      margin-top: 16px;
+      padding: 14px;
+      border-radius: 14px;
+      background: var(--surface-sub);
+      border: 1px solid var(--border);
+    }
+    .one-sec-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+    .breath-ring {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 3px solid var(--accent);
+      animation: pulseRing 2.6s ease-in-out infinite;
+      flex-shrink: 0;
+    }
+    .breath-ring.ready { animation: none; background: rgba(52, 211, 153, 0.25); border-color: #10b981; }
+    @keyframes pulseRing {
+      0%, 100% { transform: scale(0.85); opacity: 0.65; }
+      50% { transform: scale(1.15); opacity: 1; }
+    }
+    input[type="text"] {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      margin-bottom: 10px;
+      font-size: 13px;
+    }
+    .feedback { margin-top: 12px; font-size: 13px; min-height: 18px; }
+  </style>
+  <script>
+    try {
+      if (localStorage.getItem("lw_ui_theme") === "dark") {
+        document.documentElement.setAttribute("data-theme", "dark");
+      }
+    } catch {}
+  </script>
+</head>
+<body>
+  <div class="card">
+    <div class="badge" id="badge">模式拦截</div>
+    <h1>暂不可访问 <span id="dom" style="color:var(--accent)"></span></h1>
+    <p id="reason">当前模式不允许访问该页面，请先返回工作台查看或申请时间。</p>
+    <div class="actions">
+      <button id="btnCloseTab">关闭标签页</button>
+      <button class="sec" id="wlBtn" style="display:none">加入当前专注白名单</button>
+      <button class="sec" id="btnOpenEmergency" style="display:none">🚨 严格锁紧急通行（3 分钟·不扣娱乐）</button>
+    </div>
+
+    <div class="panel" id="oneSecPanel">
+      <div class="one-sec-head">
+        <div class="breath-ring" id="oneSecRing"></div>
+        <span id="oneSecCountdownText" style="font-size:13px;color:var(--muted);">One Sec 缓冲等待中…</span>
+      </div>
+      <div class="actions" id="oneSecActions"></div>
+    </div>
+
+    <div class="panel" id="emergencyPanel">
+      <form id="emergencyForm">
+        <input type="text" id="emergencyReason" placeholder="请填写紧急通行理由（例如：查验证码/看工作急件，不扣娱乐额度）" required minlength="2" />
+        <button type="submit">立即临时通行 3 分钟</button>
+      </form>
+    </div>
+
+    <div class="feedback" id="blockedFeedback"></div>
+  </div>
+  <script src="/js/blocked_page.js?v=12"></script>
+</body>
+</html>

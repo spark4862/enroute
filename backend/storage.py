@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""storage.py —— 人生工作台本地 SQLite 存储核心 CRUD（连接管理、任务、会话、批处理遥测与轻量行程状态）。"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import time
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any
+
+from db_schema import (
+    CONFIG_PATH,
+    DATA_DIR,
+    DB_PATH,
+    FOCUS_WATCH_CONFIG,
+    ROOT_DIR,
+    init_database_schema,
+    load_config,
+    merge_focus_watch_seed,
+    save_config,
+)
+from storage_analytics import DatabaseAnalyticsMixin
+
+__all__ = [
+    "CONFIG_PATH",
+    "DATA_DIR",
+    "DB_PATH",
+    "Database",
+    "FOCUS_WATCH_CONFIG",
+    "ROOT_DIR",
+    "load_config",
+    "merge_focus_watch_seed",
+    "save_config",
+]
+
+
+class Database(DatabaseAnalyticsMixin):
+    """线程安全的本地 SQLite 存储，记录会话、任务、网页/应用耗时与事件。"""
+
+    def __init__(self, db_path: Path = DB_PATH) -> None:
+        self.db_path = db_path
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        with self._lock:
+            init_database_schema(self._conn)
+
+    def get_meta(self, key: str, default: str = "") -> str:
+        with self._lock:
+            row = self._conn.execute("SELECT value FROM db_meta WHERE key = ?", (key,)).fetchone()
+            return str(row["value"]) if row else default
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO db_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
+            self._conn.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    # --- Tasks ---
+
+    def list_tasks(self, include_done: bool = True) -> list[dict[str, Any]]:
+        with self._lock:
+            sql = "SELECT * FROM tasks"
+            if not include_done:
+                sql += " WHERE status = 'todo'"
+            sql += " ORDER BY CASE WHEN status='todo' THEN 0 ELSE 1 END, id DESC"
+            return [dict(r) for r in self._conn.execute(sql).fetchall()]
+
+    def create_task(self, title: str, preset_id: str = "coding", estimated_minutes: int = 25) -> dict[str, Any]:
+        now = datetime.now().isoformat(timespec="seconds")
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO tasks (title, preset_id, estimated_minutes, created_at) VALUES (?, ?, ?, ?)",
+                (title.strip(), preset_id, max(5, int(estimated_minutes)), now),
+            )
+            self._conn.commit()
+            row = self._conn.execute("SELECT * FROM tasks WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return dict(row)
+
+    def update_task(self, task_id: int, fields: dict[str, Any]) -> dict[str, Any] | None:
+        allowed = {"title", "preset_id", "estimated_minutes", "status"}
+        updates = {k: v for k, v in fields.items() if k in allowed}
+        if not updates:
+            return None
+        if updates.get("status") == "done":
+            updates["completed_at"] = datetime.now().isoformat(timespec="seconds")
+        elif updates.get("status") == "todo":
+            updates["completed_at"] = None
+
+        cols = ", ".join(f"{k} = ?" for k in updates)
+        vals = list(updates.values()) + [task_id]
+        with self._lock:
+            self._conn.execute(f"UPDATE tasks SET {cols} WHERE id = ?", vals)
+            self._conn.commit()
+            row = self._conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            return dict(row) if row else None
+
+    def add_task_minutes(self, task_id: int, minutes: float) -> None:
+        if minutes <= 0:
+            return
+        with self._lock:
+            self._conn.execute(
+                "UPDATE tasks SET completed_minutes = completed_minutes + ? WHERE id = ?",
+                (round(minutes, 2), task_id),
+            )
+            self._conn.commit()
+
+    def delete_task(self, task_id: int) -> bool:
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    # --- Sessions ---
+
+    def create_session(
+        self,
+        day: str,
+        mode: str,
+        preset_id: str | None,
+        task_id: int | None,
+        title: str,
+        visual_theme: str,
+        planned_seconds: int,
+        started_at: float,
+        substate: str = "",
+    ) -> int:
+        with self._lock:
+            cur = self._conn.execute(
+                """
+                INSERT INTO sessions
+                (day, mode, substate, preset_id, task_id, title, visual_theme, planned_seconds, active_seconds, started_at, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'active')
+                """,
+                (day, mode, substate, preset_id, task_id, title, visual_theme, int(planned_seconds), started_at),
+            )
+            self._conn.commit()
+            return int(cur.lastrowid)
+
+    def update_session(
+        self,
+        session_id: int,
+        active_seconds: float,
+        ended_at: float | None = None,
+        status: str | None = None,
+    ) -> None:
+        with self._lock:
+            if status is not None and ended_at is not None:
+                self._conn.execute(
+                    "UPDATE sessions SET active_seconds = ?, ended_at = ?, status = ? WHERE id = ?",
+                    (round(active_seconds, 2), ended_at, status, session_id),
+                )
+            else:
+                self._conn.execute(
+                    "UPDATE sessions SET active_seconds = ? WHERE id = ?",
+                    (round(active_seconds, 2), session_id),
+                )
+            self._conn.commit()
+
+    def close_orphan_sessions(self, ended_at: float) -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE sessions SET ended_at = ?, status = 'interrupted' WHERE status = 'active'",
+                (ended_at,),
+            )
+            self._conn.commit()
+
+    def update_session_reflection(self, session_id: int, reflection: str) -> dict[str, Any] | None:
+        clean = str(reflection or "").strip()[:300]
+        with self._lock:
+            self._conn.execute("UPDATE sessions SET reflection = ? WHERE id = ?", (clean, int(session_id)))
+            self._conn.commit()
+            row = self._conn.execute("SELECT * FROM sessions WHERE id = ?", (int(session_id),)).fetchone()
+            return dict(row) if row else None
+
+    def day_sessions(self, day: str, limit: int = 30) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM sessions WHERE day = ? ORDER BY id DESC LIMIT ?",
+                (day, limit),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    # --- Telemetry & Events ---
+
+    def batch_add_usage_stats(
+        self,
+        domain_items: list[tuple[str, str, str, float, int]],
+        app_items: list[tuple[str, str, str, float, int]],
+    ) -> None:
+        """合并批量落库网页与软件使用统计，消除逐秒提交导致的 WAL 写放大。"""
+        if not domain_items and not app_items:
+            return
+        with self._lock:
+            if domain_items:
+                self._conn.executemany(
+                    """
+                    INSERT INTO domain_stats (day, domain, category, seconds, blocked_hits)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(day, domain, category) DO UPDATE SET
+                        seconds = seconds + excluded.seconds,
+                        blocked_hits = blocked_hits + excluded.blocked_hits
+                    """,
+                    [(d, dom.lower(), cat, round(sec, 2), int(hits)) for d, dom, cat, sec, hits in domain_items if dom],
+                )
+            if app_items:
+                self._conn.executemany(
+                    """
+                    INSERT INTO app_stats (day, app_name, category, seconds, blocked_hits)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(day, app_name, category) DO UPDATE SET
+                        seconds = seconds + excluded.seconds,
+                        blocked_hits = blocked_hits + excluded.blocked_hits
+                    """,
+                    [(d, app, cat, round(sec, 2), int(hits)) for d, app, cat, sec, hits in app_items if app],
+                )
+            self._conn.commit()
+
+    def add_domain_stat(self, day: str, domain: str, category: str, seconds: float = 0.0, blocked_hit: int = 0) -> None:
+        if domain:
+            self.batch_add_usage_stats([(day, domain, category, seconds, blocked_hit)], [])
+
+    def add_app_stat(self, day: str, app_name: str, category: str, seconds: float = 0.0, blocked_hit: int = 0) -> None:
+        if app_name:
+            self.batch_add_usage_stats([], [(day, app_name, category, seconds, blocked_hit)])
+
+    def log_event(self, event_type: str, detail: dict[str, Any], ts: float | None = None) -> None:
+        now = ts if ts is not None else time.time()
+        day = date.fromtimestamp(now).isoformat()
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO events (ts, day, event_type, detail_json) VALUES (?, ?, ?, ?)",
+                (now, day, event_type, json.dumps(detail, ensure_ascii=False)),
+            )
+            self._conn.commit()
+
+    # --- Active Trip State, Lightweight History & Highway Cache ---
+
+    def get_highway_cache(self, from_city: str, to_city: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM highway_cache WHERE from_city = ? AND to_city = ? AND source = 'osrm_full'",
+                (from_city, to_city),
+            ).fetchone()
+            if not row:
+                return None
+            now = time.time()
+            if now - float(row["last_used_at"] or 0.0) > 3600:
+                self._conn.execute(
+                    "UPDATE highway_cache SET last_used_at = ? WHERE from_city = ? AND to_city = ?",
+                    (now, from_city, to_city),
+                )
+                self._conn.commit()
+            return {
+                "from": row["from_city"],
+                "to": row["to_city"],
+                "distance_km": float(row["distance_km"]),
+                "geometry": json.loads(row["geometry_json"]),
+                "source": f"{row['source']}_cached",
+            }
+
+    def save_highway_cache(
+        self, from_city: str, to_city: str, distance_km: float, geometry: list[list[float]], source: str
+    ) -> None:
+        now = time.time()
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO highway_cache (from_city, to_city, distance_km, geometry_json, source, updated_at, last_used_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(from_city, to_city) DO UPDATE SET
+                    distance_km = excluded.distance_km,
+                    geometry_json = excluded.geometry_json,
+                    source = excluded.source,
+                    updated_at = excluded.updated_at,
+                    last_used_at = excluded.last_used_at
+                """,
+                (from_city, to_city, float(distance_km), json.dumps(geometry), source, now, now),
+            )
+            self._conn.commit()
+
+    def create_trip(self, trip: dict[str, Any], started_at: float) -> dict[str, Any]:
+        from transport import infer_route_id
+
+        rid = infer_route_id(trip)
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT OR REPLACE INTO active_trip_state (
+                    id, vehicle_type, trip_mode, route_id, route_code, title, from_name, to_name,
+                    from_code, to_code, total_km, total_seconds, elapsed_seconds,
+                    cruise_speed_kmh, source, started_at
+                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+                """,
+                (
+                    trip["vehicle_type"],
+                    trip["trip_mode"],
+                    rid,
+                    trip["route_code"],
+                    trip["title"],
+                    trip["from_name"],
+                    trip["to_name"],
+                    trip.get("from_code", ""),
+                    trip.get("to_code", ""),
+                    float(trip["total_km"]),
+                    int(trip["total_seconds"]),
+                    float(trip.get("cruise_speed_kmh", 100.0)),
+                    trip.get("source", ""),
+                    started_at,
+                ),
+            )
+            self._conn.commit()
+            row = self._conn.execute("SELECT * FROM active_trip_state WHERE id = 1").fetchone()
+        out = dict(row) if row else dict(trip)
+        out["status"] = "active"
+        out["waypoints"] = list(trip.get("waypoints", []))
+        out["geometry"] = list(trip.get("geometry", []))
+        return out
+
+    def get_active_trip(self) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM active_trip_state WHERE id = 1").fetchone()
+            if not row:
+                return None
+            meta = dict(row)
+        meta["status"] = "active"
+        from transport import resolve_trip_geometry
+
+        return resolve_trip_geometry(meta, db=self)
+
+    def update_trip_progress(
+        self,
+        trip_id: int,
+        elapsed_seconds: float,
+        status: str | None = None,
+        completed_at: float | None = None,
+    ) -> None:
+        with self._lock:
+            if status == "completed":
+                row = self._conn.execute("SELECT * FROM active_trip_state WHERE id = 1").fetchone()
+                if row:
+                    comp_ts = float(completed_at if completed_at is not None else time.time())
+                    comp_day = date.fromtimestamp(comp_ts).isoformat()
+                    self._conn.execute(
+                        """
+                        INSERT INTO trip_history (
+                            day, vehicle_type, trip_mode, route_id, route_code, title,
+                            from_name, to_name, total_km, total_seconds, completed_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            comp_day,
+                            row["vehicle_type"],
+                            row["trip_mode"],
+                            row["route_id"],
+                            row["route_code"],
+                            row["title"],
+                            row["from_name"],
+                            row["to_name"],
+                            float(row["total_km"]),
+                            int(row["total_seconds"]),
+                            comp_ts,
+                        ),
+                    )
+                self._conn.execute("DELETE FROM active_trip_state")
+            else:
+                self._conn.execute(
+                    "UPDATE active_trip_state SET elapsed_seconds = ? WHERE id = 1",
+                    (round(elapsed_seconds, 2),),
+                )
+            self._conn.commit()
+
+    def abandon_active_trips(self, now: float | None = None) -> int:
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM active_trip_state")
+            self._conn.commit()
+            return cur.rowcount

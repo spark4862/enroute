@@ -1,0 +1,333 @@
+// AppEnforcement.swift —— 系统事件监听、策略轮询、桌面应用护栏与 Safari AppleScript 网页兜底拦截。
+
+import Cocoa
+import CoreGraphics
+
+extension AppDelegate {
+    func setupObservers() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(onAppActivated(_:)),
+            name: NSWorkspace.didActivateApplicationNotification,
+            object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(onScreenSleep),
+            name: NSWorkspace.screensDidSleepNotification,
+            object: nil
+        )
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(onScreenLock),
+            name: NSNotification.Name("com.apple.screenIsLocked"),
+            object: nil
+        )
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(onScreenUnlock),
+            name: NSNotification.Name("com.apple.screenIsUnlocked"),
+            object: nil
+        )
+    }
+
+    @objc func onScreenSleep() {
+        screenLocked = true
+        postIdle(seconds: 0, locked: true)
+    }
+
+    @objc func onScreenLock() {
+        screenLocked = true
+        postIdle(seconds: 0, locked: true)
+    }
+
+    @objc func onScreenUnlock() {
+        screenLocked = false
+        postIdle(seconds: 0, locked: false)
+    }
+
+    @objc func onAppActivated(_ note: Notification) {
+        guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+        enforceApp(app, fromSwitch: true)
+    }
+
+    func onTick() {
+        let idle = currentHIDIdleSeconds()
+        postIdle(seconds: idle, locked: screenLocked)
+        refreshPolicy()
+
+        if let front = NSWorkspace.shared.frontmostApplication {
+            enforceApp(front, fromSwitch: false)
+        }
+    }
+
+    func currentHIDIdleSeconds() -> Double {
+        let types: [CGEventType] = [
+            .mouseMoved, .leftMouseDown, .rightMouseDown,
+            .keyDown, .flagsChanged, .scrollWheel,
+        ]
+        return types.map {
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0)
+        }.min() ?? 0.0
+    }
+
+    func postJSON(_ path: String, payload: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        var req = URLRequest(url: BASE_URL.appendingPathComponent(path), timeoutInterval: 1.0)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = data
+        URLSession.shared.dataTask(with: req).resume()
+    }
+
+    func postIdle(seconds: Double, locked: Bool) {
+        postJSON("api/idle", payload: ["idle_seconds": seconds, "screen_locked": locked])
+    }
+
+    func postTelemetry(appName: String? = nil, url: String? = nil, blocked: Bool, seconds: Double, source: String) {
+        var payload: [String: Any] = ["blocked": blocked, "seconds": seconds, "source": source]
+        if let appName { payload["app_name"] = appName }
+        if let url { payload["url"] = url }
+        postJSON("api/telemetry", payload: payload)
+    }
+
+    func refreshPolicy() {
+        var req = URLRequest(url: BASE_URL.appendingPathComponent("api/policy"), timeoutInterval: 1.0)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
+            guard let self, let data,
+                  let policy = try? JSONDecoder().decode(PolicyPayload.self, from: data) else { return }
+            DispatchQueue.main.async {
+                self.applyPolicy(policy)
+            }
+        }.resume()
+    }
+
+    func applyPolicy(_ policy: PolicyPayload) {
+        let prevMode = currentPolicy?.mode
+        let prevRestKind = currentPolicy?.rest_kind
+        currentPolicy = policy
+
+        let menuText: String
+        let capsuleText: String
+        let accent: NSColor
+        let totalKm = policy.accumulated_km ?? 0.0
+        let kmTag = fmtCompactKm(totalKm)
+
+        switch policy.mode {
+        case "focus":
+            let icon: String
+            switch policy.visual_theme {
+            case "hsr":
+                icon = "🚄"
+            case "highway":
+                icon = "🚗"
+            default:
+                icon = "✈️"
+            }
+            let remStr = fmtRemainShort(policy.remaining_seconds)
+            menuText = "\(icon) \(remStr)·\(kmTag)"
+            capsuleText = "\(icon) \(remStr) · \(kmTag)"
+            accent = NSColor(srgbRed: 0.20, green: 0.83, blue: 0.60, alpha: 1)
+        case "play":
+            menuText = "🎮 \(fmtClock(policy.remaining_seconds))"
+            capsuleText = menuText
+            accent = NSColor(srgbRed: 0.98, green: 0.44, blue: 0.52, alpha: 1)
+        case "rest":
+            switch policy.rest_kind ?? "free" {
+            case "cooldown":
+                let rem = max(0, policy.planned_seconds - policy.active_seconds)
+                menuText = "☕ 冷却 \(fmtRemainShort(rem))"
+                capsuleText = "☕ \(fmtClock(rem))"
+                accent = NSColor(srgbRed: 0.22, green: 0.74, blue: 0.97, alpha: 1)
+            case "forced":
+                menuText = "☕ 休息 \(fmtClock(policy.active_seconds))"
+                capsuleText = menuText
+                accent = NSColor(srgbRed: 0.22, green: 0.74, blue: 0.97, alpha: 1)
+            case "idle":
+                menuText = "💤 离座休息"
+                capsuleText = menuText
+                accent = NSColor.gray
+            default:
+                menuText = totalKm > 0 ? "☕ 休息·\(kmTag)" : "☕ 休息中"
+                capsuleText = menuText
+                accent = NSColor(srgbRed: 0.96, green: 0.62, blue: 0.04, alpha: 1)
+            }
+        default:
+            menuText = totalKm > 0 ? "☕ 休息·\(kmTag)" : "☕ 休息中"
+            capsuleText = menuText
+            accent = NSColor(srgbRed: 0.96, green: 0.62, blue: 0.04, alpha: 1)
+        }
+
+        statusItem.button?.title = menuText
+        capsuleView.text = capsuleText
+        capsuleView.accent = accent
+        capsuleView.needsDisplay = true
+        updateCapsuleVisibility()
+
+        if policy.keep_workbench_front {
+            mainWindow.level = .floating
+            if let front = NSWorkspace.shared.frontmostApplication,
+               front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+                let frontName = front.localizedName ?? ""
+                if !appMatches(frontName, rules: policy.comms_apps) {
+                    showMainWindow()
+                }
+            } else {
+                showMainWindow()
+            }
+        } else {
+            mainWindow.level = .normal
+        }
+
+        let wasFloating = (prevMode == "rest" && (prevRestKind == "cooldown" || prevRestKind == "forced"))
+        let enteredFloatingRest = policy.keep_workbench_front && !wasFloating
+        let finishedToRest = prevMode != nil && prevMode != "rest" && policy.mode == "rest"
+        if let pop = policy.popup, pop.id != lastPopupId {
+            lastPopupId = pop.id
+            NSSound(named: "Glass")?.play()
+            showMainWindow()
+        } else if enteredFloatingRest || finishedToRest {
+            showMainWindow()
+        }
+    }
+
+    func updateCapsuleVisibility() {
+        guard let mode = currentPolicy?.mode else {
+            capsuleWindow.orderOut(nil)
+            return
+        }
+        if showCapsule && (mode == "focus" || mode == "play") {
+            capsuleWindow.orderFrontRegardless()
+        } else {
+            capsuleWindow.orderOut(nil)
+        }
+    }
+
+    func isAppAllowed(_ appName: String, policy: PolicyPayload) -> (allowed: Bool, forceQuit: Bool) {
+        if SYSTEM_PROTECTED_APPS.contains(appName) {
+            return (true, false)
+        }
+        if policy.emergency_pass_active == true {
+            return (true, false)
+        }
+        let fq = appMatches(appName, rules: policy.force_quit_apps)
+
+        if policy.mode == "standby" || policy.mode == "rest" || policy.mode == "idle" {
+            return (appMatches(appName, rules: policy.comms_apps), fq)
+        }
+
+        if policy.mode == "focus" {
+            if appMatches(appName, rules: policy.global_blacklist_apps) {
+                return (false, fq)
+            }
+            guard let preset = policy.preset else {
+                return (appMatches(appName, rules: policy.comms_apps), fq)
+            }
+            if (preset.include_comms ?? true) && appMatches(appName, rules: policy.comms_apps) {
+                return (true, false)
+            }
+            let isBrowser = appMatches(appName, rules: policy.browsers)
+            let appRule = preset.app_rule_type ?? preset.rule_type ?? "whitelist"
+            if appRule == "whitelist" {
+                if isBrowser {
+                    return (preset.allow_browsers ?? true, fq)
+                }
+                return (appMatches(appName, rules: preset.allowed_apps), fq)
+            } else {
+                if isBrowser && !(preset.allow_browsers ?? true) {
+                    return (false, fq)
+                }
+                return (!appMatches(appName, rules: preset.blocked_apps), fq)
+            }
+        }
+
+        if policy.mode == "play" {
+            if let preset = policy.preset, appMatches(appName, rules: preset.blocked_apps) {
+                return (false, fq)
+            }
+            return (true, false)
+        }
+
+        return (false, fq)
+    }
+
+    func enforceApp(_ app: NSRunningApplication, fromSwitch: Bool) {
+        if app.processIdentifier == ProcessInfo.processInfo.processIdentifier {
+            return
+        }
+        guard let policy = currentPolicy else { return }
+        let appName = app.localizedName ?? ""
+        if appName.isEmpty { return }
+
+        let check = isAppAllowed(appName, policy: policy)
+        if !check.allowed {
+            if check.forceQuit {
+                app.forceTerminate()
+            } else {
+                app.hide()
+            }
+            showMainWindow()
+
+            let now = Date()
+            if fromSwitch || appName != lastAlertedApp || now.timeIntervalSince(lastAlertTime) > 3.0 {
+                lastAlertedApp = appName
+                lastAlertTime = now
+                postTelemetry(appName: appName, blocked: true, seconds: 0, source: "host")
+            }
+            return
+        }
+
+        if !fromSwitch {
+            postTelemetry(appName: appName, blocked: false, seconds: 1.0, source: "host")
+
+            if appName.lowercased().contains("safari") && Date().timeIntervalSince(lastSafariCheckAt) >= 1.5 {
+                lastSafariCheckAt = Date()
+                checkSafariTab(policy: policy)
+            }
+        }
+    }
+
+    func checkSafariTab(policy: PolicyPayload) {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self else { return }
+            let script = NSAppleScript(source: "tell application \"Safari\" to if (count of documents) > 0 then get URL of front document")
+            var err: NSDictionary?
+            guard let res = script?.executeAndReturnError(&err), let urlStr = res.stringValue, !urlStr.isEmpty else {
+                return
+            }
+
+            guard var comps = URLComponents(url: BASE_URL.appendingPathComponent("api/evaluate-url"), resolvingAgainstBaseURL: false) else { return }
+            comps.queryItems = [URLQueryItem(name: "url", value: urlStr)]
+            guard let evalURL = comps.url else { return }
+
+            let sem = DispatchSemaphore(value: 0)
+            var verdict: EvalURLResult?
+            URLSession.shared.dataTask(with: evalURL) { data, _, _ in
+                if let data {
+                    verdict = try? JSONDecoder().decode(EvalURLResult.self, from: data)
+                }
+                sem.signal()
+            }.resume()
+            _ = sem.wait(timeout: .now() + 1.0)
+
+            guard let v = verdict else { return }
+            if !v.allowed {
+                self.postTelemetry(url: urlStr, blocked: true, seconds: 0, source: "safari")
+                guard var bComps = URLComponents(url: BASE_URL.appendingPathComponent("blocked.html"), resolvingAgainstBaseURL: false) else { return }
+                bComps.queryItems = [
+                    URLQueryItem(name: "domain", value: v.domain ?? ""),
+                    URLQueryItem(name: "url", value: urlStr),
+                    URLQueryItem(name: "reason", value: v.reason ?? ""),
+                    URLQueryItem(name: "mode", value: policy.mode),
+                ]
+                let blockURL = bComps.url?.absoluteString ?? BASE_URL.absoluteString
+                let escaped = blockURL.replacingOccurrences(of: "\"", with: "\\\"")
+                let redirect = NSAppleScript(source: "tell application \"Safari\" to if (count of documents) > 0 then set URL of front document to \"\(escaped)\"")
+                redirect?.executeAndReturnError(nil)
+            } else {
+                self.postTelemetry(url: urlStr, blocked: false, seconds: 2.0, source: "safari")
+            }
+        }
+    }
+}

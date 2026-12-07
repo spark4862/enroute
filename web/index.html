@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>人生工作台 · Life Workbench</title>
+  <script>
+    try {
+      if (localStorage.getItem("lw_ui_theme") === "dark") {
+        document.documentElement.setAttribute("data-theme", "dark");
+      }
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="/styles/base.css?v=19" />
+  <link rel="stylesheet" href="/styles/shell.css?v=19" />
+  <link rel="stylesheet" href="/styles/views.css?v=19" />
+</head>
+<body>
+  <div class="app-layout" id="appLayout">
+    <!-- 左侧原生感极简导航栏 -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-traffic-spacer" aria-hidden="true"></div>
+
+      <div class="sidebar-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 3a15 15 0 0 1 0 18"></path>
+            <path d="M3.6 9h16.8"></path>
+            <path d="M3.6 15h16.8"></path>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <div class="brand-title-row">
+            <span class="brand-title">人生工作台</span>
+            <span class="mode-dot" id="modeDot"></span>
+          </div>
+          <div class="brand-sub" id="modeSubtitle">自由休息 · 仅通讯软件可用</div>
+        </div>
+      </div>
+
+      <section class="sidebar-telemetry" aria-label="实时状态摘要">
+        <div class="tele-grid">
+          <div class="tele-cell">
+            <span class="tele-label" id="topTimerLabel">当前模式</span>
+            <strong class="tele-value" id="topTimerValue">自由休息</strong>
+          </div>
+          <div class="tele-cell">
+            <span class="tele-label">娱乐可用</span>
+            <strong class="tele-value" id="topQuotaValue">30m</strong>
+          </div>
+        </div>
+        <div class="tele-strict-row hidden" id="strictBarWrap">
+          <span class="chip strict-chip hidden" id="strictHeaderChip">严格锁</span>
+          <button type="button" class="btn danger-ghost xsmall hidden" id="btnEmergencyHeader" title="严格锁模式下紧急临时通行（不扣娱乐·需填理由）">紧急通行</button>
+        </div>
+      </section>
+
+      <nav class="sidebar-nav" aria-label="主导航">
+        <button type="button" class="tab-btn active" data-tab="dashboard">
+          <svg class="lw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"></rect><rect x="14" y="3" width="7" height="5" rx="1.5"></rect><rect x="14" y="12" width="7" height="9" rx="1.5"></rect><rect x="3" y="16" width="7" height="5" rx="1.5"></rect></svg>
+          <span>工作台</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="companion">
+          <svg class="lw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>
+          <span>陪伴地图</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="passport">
+          <svg class="lw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path><circle cx="12" cy="10" r="3"></circle></svg>
+          <span>航旅护照</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="rules">
+          <svg class="lw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
+          <span>预设与规则</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="history">
+          <svg class="lw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M3 5v14a9 3 0 0 0 18 0V5"></path><path d="M3 12a9 3 0 0 0 18 0"></path></svg>
+          <span>历史与存储</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button type="button" class="sidebar-action-btn" id="btnAmbientTop" title="快捷开关旅途氛围白噪音">
+          <svg class="lw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+          <span class="btn-label">氛围音</span>
+        </button>
+        <button type="button" class="sidebar-action-btn" id="btnQuickRest" title="进入休息模式（置顶且仅可用通讯软件）">
+          <svg class="lw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M17 8h1a4 4 0 1 1 0 8h-1"></path><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"></path><line x1="6" y1="2" x2="6" y2="4"></line><line x1="10" y1="2" x2="10" y2="4"></line></svg>
+          <span class="btn-label">强制休息</span>
+        </button>
+        <div class="sidebar-util-row">
+          <button type="button" class="util-btn" id="btnThemeToggle" title="切换浅色 / 深色界面">
+            <svg class="lw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>
+            <span class="btn-label">深色</span>
+          </button>
+          <button type="button" class="util-btn danger" id="btnQuitApp" title="关闭并退出工作台">
+            <svg class="lw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path><line x1="12" y1="2" x2="12" y2="12"></line></svg>
+            <span class="btn-label">退出</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 右侧主画布 -->
+    <div class="workspace" id="mainWorkspace">
+      <div class="workspace-drag-bar" aria-hidden="true"></div>
+      <div class="views-scroll" id="viewsScroll">
+      <!-- 实时拦截或系统反馈浮条 -->
+      <div class="toast-banner hidden" id="toastBanner" role="status">
+        <span class="toast-indicator" aria-hidden="true"></span>
+        <span id="toastText"></span>
+        <button type="button" class="toast-close" id="toastClose" aria-label="关闭通知">×</button>
+      </div>
+
+      <!-- 视图 1：今日工作台（聚焦启程与任务） -->
+      <main class="view active" id="view-dashboard">
+        <header class="view-header">
+          <div>
+            <h1>今日工作台</h1>
+            <p class="view-subtitle">将每段专注折算为真实航旅，严谨统筹专注、娱乐与休息配额</p>
+          </div>
+          <div class="view-header-meta">
+            <span class="ext-badge" id="extBadge">扩展检测中…</span>
+          </div>
+        </header>
+
+        <!-- 自由休息提示条（精简为细发丝提示条） -->
+        <section class="standby-strip" id="standbyStrip">
+          <span class="status-dot rest" aria-hidden="true"></span>
+          <strong>自由休息中</strong>
+          <span>仅通讯软件可用；请在下方发起「专注」或「娱乐」。</span>
+        </section>
+
+        <!-- 在途未完成旅途接力条 -->
+        <section class="relay-strip hidden" id="activeTripStrip">
+          <div class="relay-copy">
+            <strong id="relayTitle">在途接力行程：--</strong>
+            <span id="relayMeta">已推进 -- · 抵达终点后计入护照（中途更换旅途不计里程）</span>
+          </div>
+          <div class="relay-actions">
+            <button type="button" class="btn primary small" id="btnUseRelay">继续接力</button>
+            <button type="button" class="btn danger-ghost small" id="btnAbandonRelay">放弃清零</button>
+          </div>
+        </section>
+
+        <!-- 一体化 Bento 指标横条 -->
+        <section class="bento-kpi-bar" aria-label="今日关键指标">
+          <article class="bento-cell focus-cell">
+            <div class="kpi-ring-row">
+              <div class="kpi-ring-info">
+                <div class="kpi-label">今日专注 <span class="chip" id="kpiGoalStreak">连续 0 天</span></div>
+                <div class="kpi-value" id="kpiFocus">0m</div>
+                <div class="kpi-meta" id="kpiFocusMeta">有效门槛 10m · 已赚 0m</div>
+              </div>
+              <svg class="goal-ring" viewBox="0 0 44 44" aria-hidden="true">
+                <circle class="goal-ring-bg" cx="22" cy="22" r="18" />
+                <circle class="goal-ring-fill" id="kpiGoalRing" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="113.1" />
+                <text class="goal-ring-text" id="kpiGoalPct" x="22" y="25" text-anchor="middle">0%</text>
+              </svg>
+            </div>
+          </article>
+          <article class="bento-cell">
+            <div class="kpi-label">剩余任务</div>
+            <div class="kpi-value" id="kpiTasks">0 项</div>
+            <div class="kpi-meta" id="kpiTasksMeta">预计还需 0m</div>
+          </article>
+          <article class="bento-cell">
+            <div class="kpi-label">娱乐消耗 / 剩余</div>
+            <div class="kpi-value" id="kpiPlay">0m / 30m</div>
+            <div class="kpi-meta" id="kpiPlayMeta">保底 30m + 赚取 0m</div>
+          </article>
+          <article class="bento-cell">
+            <div class="kpi-label">今日休息 · Idle</div>
+            <div class="kpi-value" id="kpiIdle">0m</div>
+            <div class="kpi-meta" id="kpiIdleMeta">含离座 Idle 0m</div>
+          </article>
+        </section>
+
+        <!-- 主控双栏：左「电子登机牌专注调度」 / 右「娱乐配额 + 待办清单」 -->
+        <section class="dash-main-grid">
+          <div class="card launcher-card">
+            <div class="card-head">
+              <h2>专注启程台</h2>
+              <span class="chip">路线即专注时长</span>
+            </div>
+
+            <!-- 实时电子登机牌/车票预览 -->
+            <div class="boarding-pass" id="boardingPassCard">
+              <div class="bp-top">
+                <span class="bp-mode-tag" id="bpModeTag">民航航班</span>
+                <button type="button" class="hud-mini-btn" id="btnFitTripDur">适配全程</button>
+              </div>
+              <div class="bp-route-row">
+                <div class="bp-endpoint">
+                  <strong class="bp-code" id="bpFromCode">SHA</strong>
+                  <span class="bp-name" id="bpFromName">出发站</span>
+                </div>
+                <div class="bp-track">
+                  <span class="bp-dashed"></span>
+                  <span class="bp-mid-pill" id="bpMidPill">25m</span>
+                  <span class="bp-dashed"></span>
+                </div>
+                <div class="bp-endpoint right">
+                  <strong class="bp-code" id="bpToCode">HND</strong>
+                  <span class="bp-name" id="bpToName">到达站</span>
+                </div>
+              </div>
+              <div class="bp-foot">
+                <span id="tripPreviewText">正在加载路线…</span>
+              </div>
+            </div>
+
+            <form id="focusForm" class="stack">
+              <div class="field-row">
+                <div class="field">
+                  <label>任务预设（应用 / 网页权限）</label>
+                  <select id="focusPresetSelect"></select>
+                </div>
+                <div class="field">
+                  <label>交通载体</label>
+                  <div class="segmented" id="vehicleSelector">
+                    <button type="button" class="seg-btn active" data-vehicle="flight">
+                      <svg class="lw-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"></path></svg>
+                      民航
+                    </button>
+                    <button type="button" class="seg-btn" data-vehicle="hsr">
+                      <svg class="lw-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="16" rx="2"></rect><path d="M4 11h16"></path><path d="M12 3v8"></path><path d="m8 19-2 3"></path><path d="m18 22-2-3"></path><circle cx="8" cy="15" r="1"></circle><circle cx="16" cy="15" r="1"></circle></svg>
+                      高铁
+                    </button>
+                    <button type="button" class="seg-btn" data-vehicle="highway">
+                      <svg class="lw-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"></path><circle cx="7" cy="17" r="2"></circle><path d="M9 17h6"></path><circle cx="17" cy="17" r="2"></circle></svg>
+                      高速
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="trip-config-box stack" id="tripConfigBox">
+                <div class="segmented hidden" id="relayModeSelector">
+                  <button type="button" class="seg-btn active" data-relay="continue">继续当前在途行程</button>
+                  <button type="button" class="seg-btn" data-relay="new">开启新旅途（旧未完不计里程）</button>
+                </div>
+
+                <div class="stack" id="panelFlight">
+                  <div class="segmented" id="flightKindSelector">
+                    <button type="button" class="seg-btn active" data-fkind="schedule">真实航班时刻表</button>
+                    <button type="button" class="seg-btn" data-fkind="custom">自选起降机场</button>
+                  </div>
+                  <div id="flightSchedWrap" class="field">
+                    <select id="flightSchedSelect"></select>
+                  </div>
+                  <div id="flightCustomWrap" class="field-row hidden">
+                    <div class="field"><label>起飞机场</label><select id="flightFromAirport"></select></div>
+                    <div class="field"><label>降落机场</label><select id="flightToAirport"></select></div>
+                  </div>
+                </div>
+
+                <div class="stack hidden" id="panelHsr">
+                  <div class="field">
+                    <label>选择高铁车次</label>
+                    <select id="hsrSchedSelect"></select>
+                  </div>
+                </div>
+
+                <div class="stack hidden" id="panelHighway">
+                  <div class="segmented" id="highwayKindSelector">
+                    <button type="button" class="seg-btn active" data-hwmode="fixed">定程高速（起点 → 终点）</button>
+                    <button type="button" class="seg-btn" data-hwmode="cruise">自由巡航（沿干线开出工时）</button>
+                  </div>
+                  <div id="hwFixedWrap" class="field-row">
+                    <div class="field"><label>出发城市</label><select id="hwFromCity"></select></div>
+                    <div class="field"><label>目的城市</label><select id="hwToCity"></select></div>
+                    <div class="field"><label>巡航时速 (km/h)</label><input type="number" id="hwSpeedInput" min="60" max="130" value="100" /></div>
+                  </div>
+                  <div id="hwCruiseWrap" class="field-row hidden">
+                    <div class="field"><label>高速干线方向</label><select id="hwCorridorSelect"></select></div>
+                    <div class="field"><label>巡航时速 (km/h)</label><input type="number" id="hwCruiseSpeedInput" min="60" max="130" value="100" /></div>
+                  </div>
+                </div>
+
+                <div class="recommend-box" id="recommendBox">
+                  <span class="rec-title">智能班次推荐</span>
+                  <div class="rec-chips" id="recommendChips"></div>
+                </div>
+              </div>
+
+              <div class="field">
+                <label>专注题目（可直接输入或从右侧待办点选）</label>
+                <input type="text" id="focusTitleInput" placeholder="例如：完成接口联调与单元测试" required />
+              </div>
+
+              <div class="field">
+                <label>专注时长（分钟）</label>
+                <div class="duration-row">
+                  <button type="button" class="dur-chip" data-target="focus" data-min="15">15m</button>
+                  <button type="button" class="dur-chip active" data-target="focus" data-min="25">25m</button>
+                  <button type="button" class="dur-chip" data-target="focus" data-min="45">45m</button>
+                  <button type="button" class="dur-chip" data-target="focus" data-min="60">60m</button>
+                  <input type="number" id="focusMinutesInput" min="1" max="240" value="25" class="mini-num" />
+                </div>
+              </div>
+
+              <div class="preset-preview" id="focusPresetPreview"></div>
+              <button type="submit" class="btn primary full">启程 · 开始专注</button>
+            </form>
+          </div>
+
+          <div class="dash-side-col">
+            <div class="card">
+              <div class="card-head">
+                <h2>娱乐与休息配额</h2>
+                <span class="chip warn" id="playCapChip">单次上限 20m</span>
+              </div>
+              <form id="playForm" class="stack">
+                <div class="quota-box" id="playQuotaBox">
+                  <div class="quota-bar-bg"><div class="quota-bar-fill" id="playQuotaBar"></div></div>
+                  <div class="quota-detail" id="playQuotaDetail">剩余 30 分钟 · 连续娱乐累计满上限将触发冷却休息</div>
+                </div>
+
+                <div class="field">
+                  <label>娱乐时长（分钟）</label>
+                  <div class="duration-row">
+                    <button type="button" class="dur-chip" data-target="play" data-min="5">5m</button>
+                    <button type="button" class="dur-chip" data-target="play" data-min="10">10m</button>
+                    <button type="button" class="dur-chip active" data-target="play" data-min="15">15m</button>
+                    <button type="button" class="dur-chip" data-target="play" data-min="20">20m</button>
+                    <input type="number" id="playMinutesInput" min="1" max="120" value="15" class="mini-num" />
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label>娱乐内容备注（选填）</label>
+                  <input type="text" id="playTitleInput" placeholder="例如：看两集视频 / 游戏一局" />
+                </div>
+
+                <div class="btn-split">
+                  <button type="submit" class="btn rose" id="btnStartPlay">申请娱乐</button>
+                  <button type="button" class="btn secondary" id="btnStartRest">强制休息</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card task-pool-card">
+              <div class="card-head">
+                <h2>待办任务清单</h2>
+                <span class="chip" id="taskCountChip">0 项待办</span>
+              </div>
+
+              <form id="newTaskForm" class="task-add-row">
+                <input type="text" id="newTaskTitle" placeholder="新增待办任务…" required />
+                <select id="newTaskPreset"></select>
+                <input type="number" id="newTaskEst" min="5" max="240" value="25" class="mini-num" title="预计分钟" />
+                <button type="submit" class="btn primary small">添加</button>
+              </form>
+
+              <ul class="task-list" id="taskList"></ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- 下层：娱乐分析与近期动态 -->
+        <section class="analytics-grid">
+          <div class="card">
+            <div class="card-head">
+              <h2>娱乐网站时长分析</h2>
+              <span class="chip">今日域名分布</span>
+            </div>
+            <div id="entDomainList" class="domain-bars"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>最近抵达与会话动态</h2>
+              <span class="chip">航旅与会话</span>
+            </div>
+            <ul id="sessionList" class="session-list"></ul>
+          </div>
+        </section>
+      </main>
+
+      <!-- 视图 2：人生航旅护照与枢纽图鉴（独立藏品馆） -->
+      <main class="view" id="view-passport">
+        <header class="view-header">
+          <div>
+            <h1>航旅护照与枢纽图鉴</h1>
+            <p class="view-subtitle">完整抵达终点即永久签注里程；探索并点亮全国与全球航旅枢纽</p>
+          </div>
+          <div class="view-header-meta">
+            <button type="button" class="btn secondary small" id="btnWeeklyReport">导出本周旅途账本</button>
+          </div>
+        </header>
+
+        <section class="passport-grid" id="passportGrid">
+          <article class="passport-card flight">
+            <div class="pass-watermark">AIR</div>
+            <div class="pass-head">
+              <span class="pass-kind">
+                <svg class="lw-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"></path></svg>
+                民航航班护照
+              </span>
+              <strong id="passFlightTrips">0 班次</strong>
+            </div>
+            <div class="pass-km" id="passFlightKm">0 km</div>
+            <div class="pass-time" id="passFlightTime">累计飞行 0m</div>
+          </article>
+          <article class="passport-card hsr">
+            <div class="pass-watermark">HSR</div>
+            <div class="pass-head">
+              <span class="pass-kind">
+                <svg class="lw-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="16" rx="2"></rect><path d="M4 11h16"></path><path d="M12 3v8"></path><path d="m8 19-2 3"></path><path d="m18 22-2-3"></path><circle cx="8" cy="15" r="1"></circle><circle cx="16" cy="15" r="1"></circle></svg>
+                高铁动车护照
+              </span>
+              <strong id="passHsrTrips">0 车次</strong>
+            </div>
+            <div class="pass-km" id="passHsrKm">0 km</div>
+            <div class="pass-time" id="passHsrTime">累计行驶 0m</div>
+          </article>
+          <article class="passport-card highway">
+            <div class="pass-watermark">HWY</div>
+            <div class="pass-head">
+              <span class="pass-kind">
+                <svg class="lw-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"></path><circle cx="7" cy="17" r="2"></circle><path d="M9 17h6"></path><circle cx="17" cy="17" r="2"></circle></svg>
+                高速公路护照
+              </span>
+              <strong id="passHighwayTrips">0 趟</strong>
+            </div>
+            <div class="pass-km" id="passHighwayKm">0 km</div>
+            <div class="pass-time" id="passHighwayTime">累计驾驶 0m</div>
+          </article>
+        </section>
+
+        <section class="card atlas-card" id="hubAtlasCard">
+          <div class="card-head">
+            <div class="atlas-title-group">
+              <h2>点亮中国 / 全球枢纽图鉴</h2>
+              <span class="chip" id="atlasProgressChip">中国 0/0 · 全球 0/0</span>
+            </div>
+            <div class="seg-group" id="atlasRegionSelector">
+              <button type="button" class="seg-btn active" data-atlas="all">全部枢纽</button>
+              <button type="button" class="seg-btn" data-atlas="china">中国</button>
+              <button type="button" class="seg-btn" data-atlas="global">全球</button>
+            </div>
+          </div>
+          <div class="hub-atlas-grid" id="hubAtlasGrid"></div>
+        </section>
+      </main>
+
+      <!-- 视图 3：全画布陪伴地图 + 悬浮灵动岛 HUD -->
+      <main class="view view-fullbleed" id="view-companion">
+        <div class="companion-stage" id="companionStage">
+          <div class="scene-layer" id="flightScene">
+            <canvas id="flightCanvas" class="scene-canvas" title="拖动平移 · 滚轮/双指缩放 · 双击居中"></canvas>
+
+            <div class="flight-hud-top">
+              <div class="hud-pill" id="flightRoutePill">
+                <span class="hud-pill-dot" id="flightPillDot"></span>
+                <span id="flightRouteLabel">SHA 上海虹桥 → HND 东京羽田</span>
+              </div>
+              <div class="flight-hud-top-right">
+                <div class="hud-pill" id="flightTelemetryPill">
+                  <span id="flightTelemetryText">SPD 850 km/h · 剩余 -- km</span>
+                </div>
+                <div class="map-style-bar" id="mapStyleBar">
+                  <button type="button" class="map-style-btn active" data-mapstyle="amap_vec" title="明亮中文高清标准地图">标准中文</button>
+                  <button type="button" class="map-style-btn" data-mapstyle="amap_sat" title="高清卫星实景 + 路网标注">卫星实景</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="map-scale-pill" id="mapScalePill">Z-- · --</div>
+            <div class="map-controls" id="mapControls">
+              <button type="button" class="map-ctrl-btn" id="btnMapZoomIn" title="放大地图">+</button>
+              <button type="button" class="map-ctrl-btn" id="btnMapZoomOut" title="缩小地图">−</button>
+              <button type="button" class="map-ctrl-btn" id="btnMapFollow" title="视角跟随当前载具">跟随</button>
+              <button type="button" class="map-ctrl-btn" id="btnMapFit" title="缩放到全览整条线路">全览</button>
+              <button type="button" class="map-ctrl-btn" id="btnMapTiles" title="切换在线高清瓦片 / 离线矢量底图">高清底图</button>
+            </div>
+          </div>
+
+          <div class="scene-layer hidden" id="restScene">
+            <div class="rest-orb">
+              <div class="rest-ring rest-ring-outer"></div>
+              <div class="rest-ring"></div>
+              <div class="rest-center">
+                <span id="restOrbTitle">自由休息中</span>
+                <strong id="restSubText">仅通讯软件可用</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- 悬浮玻璃灵动岛 HUD -->
+          <div class="companion-hud docked" id="companionHud">
+            <div class="hud-main">
+              <div class="hud-left">
+                <div class="comp-badge" id="compBadge">专注模式</div>
+                <h1 class="comp-title" id="compTitle">未开启会话</h1>
+                <div class="comp-meta" id="compMeta">选择航线或车次开始专注</div>
+              </div>
+              <div class="hud-center">
+                <div class="comp-clock" id="compClock">00:00</div>
+                <div class="comp-progress-wrap">
+                  <div class="comp-progress-bar" id="compProgressBar"></div>
+                </div>
+              </div>
+              <div class="hud-right">
+                <div class="comp-actions" id="compActions"></div>
+              </div>
+            </div>
+            <div class="comp-bottom-bar">
+              <div class="comp-allowed" id="compAllowedChips"></div>
+              <div class="comp-ambient-bar">
+                <button type="button" class="btn secondary small" id="ambientToggleBtn">白噪音关</button>
+                <select id="ambientTrackSelect" title="切换旅途白噪音">
+                  <option value="flight">客舱巡航</option>
+                  <option value="hsr">高铁铁轨</option>
+                  <option value="highway">雨夜高速</option>
+                  <option value="rain">林间细雨</option>
+                </select>
+                <input type="range" id="ambientVolumeSlider" min="0" max="100" value="35" title="音量" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- 视图 4：预设与全局规则 -->
+      <main class="view" id="view-rules">
+        <header class="view-header">
+          <div>
+            <h1>预设与规则</h1>
+            <p class="view-subtitle">配置专注预设的软件/网页权限、全局配额比例与防破戒策略</p>
+          </div>
+        </header>
+
+        <div class="rules-layout">
+          <section class="card stack">
+            <div class="card-head">
+              <h2>预设方案（白名单 / 黑名单）</h2>
+              <button type="button" class="btn secondary small" id="btnAddPreset">+ 新建专注预设</button>
+            </div>
+            <div class="preset-tabs" id="presetEditorTabs"></div>
+            <form id="presetEditorForm" class="stack">
+              <div class="field-row">
+                <div class="field">
+                  <label>预设名称</label>
+                  <input type="text" id="peName" required />
+                </div>
+                <div class="field">
+                  <label>桌面应用规则</label>
+                  <select id="peAppRuleType">
+                    <option value="whitelist">应用白名单（仅允许下方应用）</option>
+                    <option value="blacklist">应用黑名单（除禁用外均可用）</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>网页访问规则</label>
+                  <select id="peWebRuleType">
+                    <option value="blacklist">网页黑名单（除禁用域名外均可访问）</option>
+                    <option value="whitelist">网页白名单（仅允许下方域名）</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>默认时长（分钟）</label>
+                  <input type="number" id="peDefaultMin" min="5" max="180" value="25" />
+                </div>
+              </div>
+
+              <div class="checkbox-row">
+                <label class="toggle-check"><input type="checkbox" id="peIncludeComms" /> 专注时允许通讯软件</label>
+                <label class="toggle-check"><input type="checkbox" id="peAllowBrowsers" /> 专注时允许打开浏览器（受网页规则约束）</label>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label>允许的桌面应用（白名单时生效，逗号或换行分隔）</label>
+                  <textarea id="peAllowedApps" rows="4"></textarea>
+                </div>
+                <div class="field">
+                  <label>禁止的桌面应用（黑名单时生效）</label>
+                  <textarea id="peBlockedApps" rows="4"></textarea>
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label>允许的网页域名（白名单时生效）</label>
+                  <textarea id="peAllowedDomains" rows="4"></textarea>
+                </div>
+                <div class="field">
+                  <label>禁止的网页域名（黑名单时生效，并叠加全局黑名单）</label>
+                  <textarea id="peBlockedDomains" rows="4"></textarea>
+                </div>
+              </div>
+
+              <div class="btn-split">
+                <button type="submit" class="btn primary">保存当前预设</button>
+                <button type="button" class="btn danger-ghost" id="btnDeletePreset">删除预设</button>
+              </div>
+            </form>
+          </section>
+
+          <section class="card stack">
+            <div class="card-head">
+              <h2>全局规则、严格锁与额度设置</h2>
+            </div>
+            <form id="globalConfigForm" class="stack">
+              <div class="field-row">
+                <div class="field">
+                  <label>通讯软件组（自由休息唯一可用）</label>
+                  <textarea id="gcCommsApps" rows="3"></textarea>
+                </div>
+                <div class="field">
+                  <label>全局黑名单桌面软件（专注期间禁用）</label>
+                  <textarea id="gcBlackApps" rows="3"></textarea>
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label>全局黑名单网页域名</label>
+                  <textarea id="gcBlackDomains" rows="3"></textarea>
+                </div>
+                <div class="field">
+                  <label>娱乐网站识别域名（用于时长分析）</label>
+                  <textarea id="gcEntDomains" rows="3"></textarea>
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label>顽固强退软件（违规时直接关闭进程而非仅隐藏）</label>
+                  <textarea id="gcForceQuitApps" rows="2"></textarea>
+                </div>
+              </div>
+
+              <div class="quota-inputs">
+                <div class="field"><label>每日保底娱乐(m)</label><input type="number" id="qBasePlay" min="0" max="300" /></div>
+                <div class="field"><label>专注几分钟</label><input type="number" id="qEarnFocus" min="5" max="120" /></div>
+                <div class="field"><label>赚娱乐几分钟</label><input type="number" id="qEarnPlay" min="0" max="60" /></div>
+                <div class="field"><label>单次娱乐上限(m)</label><input type="number" id="qMaxContPlay" min="5" max="120" /></div>
+                <div class="field"><label>娱后冷却休息(m)</label><input type="number" id="qRestCooldown" min="1" max="60" /></div>
+                <div class="field"><label>Idle 阈值(秒)</label><input type="number" id="qIdleSec" min="30" max="1800" /></div>
+                <div class="field"><label>每日专注目标(m)</label><input type="number" id="qDailyFocusGoal" min="15" max="720" /></div>
+                <div class="field"><label>有效专注门槛(m)</label><input type="number" id="qMinEffFocus" min="0" max="120" /></div>
+                <div class="field"><label>连续工作提醒(m)</label><input type="number" id="qWorkBreakMin" min="0" max="240" /></div>
+                <div class="field"><label>紧急通行时长(m)</label><input type="number" id="qEmergencyMin" min="1" max="15" /></div>
+              </div>
+
+              <div class="checkbox-row">
+                <label class="toggle-check"><input type="checkbox" id="cfgStrictMode" /> 启用严格锁（锁定期不可撤回规则或退出；提供「填理由紧急通行 · 不扣娱乐」）</label>
+                <label class="toggle-check"><input type="checkbox" id="cfgAskDnd" /> 发起专注时询问是否开启系统勿扰模式</label>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label>网页拦截与娱乐缓冲模式（两套逻辑）</label>
+                  <select id="cfgInterceptionMode">
+                    <option value="standard">套一：标准直接拦截（仅阻断并引导回工作台）</option>
+                    <option value="one_sec">套二：One Sec 正念缓冲（呼吸倒计时后，可在拦截页直接切娱乐）</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>One Sec 呼吸缓冲倒计时（秒）</label>
+                  <input type="number" id="cfgOneSecDelay" min="3" max="30" value="8" />
+                </div>
+                <div class="field">
+                  <label>系统勿扰快捷指令名称</label>
+                  <input type="text" id="cfgDndShortcut" value="专注免打扰" />
+                </div>
+              </div>
+              <div class="muted hidden" id="strictLockRuleHint" style="color: var(--rose);">当前严格锁生效中（专注或冷却期间），仅允许强化规则，暂不可取消严格锁或放宽黑名单。</div>
+
+              <button type="submit" class="btn primary">保存全局设置</button>
+            </form>
+
+            <div class="divider"></div>
+
+            <div class="ext-guide">
+              <h3>浏览器扩展安装指引（Chrome / Edge / Arc 毫秒级网页拦截）</h3>
+              <p>1. 打开浏览器的扩展管理页面（如 <code>chrome://extensions</code>），开启右上角「开发者模式」。</p>
+              <p>2. 点击「加载解压缩的扩展」，选择下面目录：</p>
+              <div class="path-copy-row">
+                <code id="extPathCode">/Users/xuhongyang/Documents/life-workbench/extension</code>
+                <button type="button" class="btn secondary small" id="btnCopyExtPath">复制路径</button>
+              </div>
+              <p class="muted">Safari 用户无需扩展，由宿主自动通过 AppleScript 读取并拦截。</p>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <!-- 视图 5：历史与存储管理 -->
+      <main class="view" id="view-history">
+        <header class="view-header">
+          <div>
+            <h1>历史与存储</h1>
+            <p class="view-subtitle">24 小时专注泳道图、分级冷热归档与全量日志检索</p>
+          </div>
+        </header>
+
+        <section class="bento-kpi-bar" aria-label="存储健康度指标">
+          <article class="bento-cell">
+            <div class="kpi-label">主数据库体积</div>
+            <div class="kpi-value" id="histDbSize">0 KB</div>
+            <div class="kpi-meta" id="histDbMeta">总计 0 KB</div>
+          </article>
+          <article class="bento-cell">
+            <div class="kpi-label">WAL 预写日志</div>
+            <div class="kpi-value" id="histWalSize">0 KB</div>
+            <div class="kpi-meta" id="histWalMeta">每 15s 批处理提交</div>
+          </article>
+          <article class="bento-cell">
+            <div class="kpi-label">热 / 温明细会话</div>
+            <div class="kpi-value" id="histHotWarmCount">0 条</div>
+            <div class="kpi-meta" id="histHotWarmMeta">日期跨度 暂无</div>
+          </article>
+          <article class="bento-cell">
+            <div class="kpi-label">冷归档月度汇总</div>
+            <div class="kpi-value" id="histColdCount">0 个月</div>
+            <div class="kpi-meta" id="histColdMeta">尚未执行过压缩</div>
+          </article>
+        </section>
+
+        <section class="analytics-grid">
+          <div class="card">
+            <div class="card-head">
+              <h2>数据表空间与行数分布</h2>
+              <span class="chip" id="histTableCountChip">共 0 张表</span>
+            </div>
+            <div id="histTableBars" class="hist-table-bars"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>冷热分层压缩与备份</h2>
+              <span class="chip" id="histCompactChip">30天/180天策略</span>
+            </div>
+            <form id="retentionForm" class="stack">
+              <div class="quota-inputs">
+                <div class="field"><label>温数据合并(天)</label><input type="number" id="retWarmDays" min="7" max="3650" value="30" /></div>
+                <div class="field"><label>冷数据归档(天)</label><input type="number" id="retColdDays" min="37" max="3650" value="180" /></div>
+                <div class="field"><label>高速缓存上限(条)</label><input type="number" id="retCacheMax" min="20" max="2000" value="100" /></div>
+              </div>
+              <div class="muted" id="histCompactRuleHint">
+                规则：在途与历史航旅仅存轨迹 ID，无几何坐标膨胀；30 天前合并碎片休息并清理常规事件；180 天前按月聚合归档。
+              </div>
+              <div class="btn-split">
+                <button type="submit" class="btn primary" id="btnRunCompaction">保存策略并立即压缩 + 清理 WAL</button>
+                <button type="button" class="btn secondary" id="btnExportHistoryJson">导出完整备份 JSON</button>
+              </div>
+              <div class="muted" id="histLastCompactMeta"></div>
+            </form>
+          </div>
+        </section>
+
+        <section class="card section-gap">
+          <div class="card-head">
+            <h2>每日 24 小时时间轴泳道图（00:00 → 24:00）</h2>
+            <input type="date" id="histSwimlaneDate" />
+          </div>
+          <div class="hist-legend">
+            <span><i class="dot focus"></i>专注</span>
+            <span><i class="dot play"></i>娱乐</span>
+            <span><i class="dot rest"></i>休息（free / cooldown）</span>
+            <span><i class="dot idle"></i>离座 / 暂歇 (Idle)</span>
+          </div>
+          <div class="swimlane-stage">
+            <div class="swimlane-track" id="histSwimlaneTrack"></div>
+            <div class="swimlane-tooltip hidden" id="swimlaneTooltip"></div>
+          </div>
+          <div class="swimlane-ruler">
+            <span>00:00</span><span>04:00</span><span>08:00</span><span>12:00</span><span>16:00</span><span>20:00</span><span>24:00</span>
+          </div>
+          <div class="muted" id="histSwimlaneSummary" style="margin-top: 8px;">将鼠标悬停于彩色时段可查看详细任务与成果打卡。</div>
+        </section>
+
+        <section class="card section-gap">
+          <div class="card-head">
+            <h2>历史时间轴与航旅趋势</h2>
+            <div class="seg-group" id="histGranSelector">
+              <button type="button" class="seg-btn active" data-gran="day">按日</button>
+              <button type="button" class="seg-btn" data-gran="week">按周</button>
+              <button type="button" class="seg-btn" data-gran="month">按月（含冷归档）</button>
+            </div>
+          </div>
+          <div class="hist-legend">
+            <span><i class="dot focus"></i>专注</span>
+            <span><i class="dot play"></i>娱乐</span>
+            <span><i class="dot rest"></i>休息（含 Idle）</span>
+            <span class="muted" style="margin-left:auto;">右侧附每时段抵达班次与里程</span>
+          </div>
+          <div id="histTimelineList" class="hist-timeline-list"></div>
+        </section>
+
+        <section class="card section-gap">
+          <div class="card-head">
+            <h2>历史明细日志检索</h2>
+            <span class="chip" id="histLogsTotalChip">共 0 条</span>
+          </div>
+          <div class="hist-filter-row">
+            <select id="histLogKind">
+              <option value="all">全部记录</option>
+              <option value="sessions">专注 / 娱乐 / 休息会话</option>
+              <option value="trips">航旅抵达账本（route_id）</option>
+              <option value="events">系统事件审计</option>
+            </select>
+            <input type="date" id="histFromDate" title="起始日期" />
+            <input type="date" id="histToDate" title="结束日期" />
+            <input type="search" id="histLogQuery" placeholder="搜任务标题、车次、route_id 或事件…" />
+            <button type="button" class="btn primary small" id="btnSearchLogs">检索</button>
+          </div>
+          <div id="histLogList" class="hist-log-list"></div>
+          <div class="hist-pager">
+            <button type="button" class="btn ghost small" id="btnLogsPrev">上一页</button>
+            <span class="muted" id="histLogsPagerInfo">第 1 页</span>
+            <button type="button" class="btn ghost small" id="btnLogsNext">下一页</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>历史软件与网页耗时榜</h2>
+            <div class="hist-usage-controls">
+              <div class="seg-group" id="histUsageKindSelector">
+                <button type="button" class="seg-btn active" data-ukind="day">按天</button>
+                <button type="button" class="seg-btn" data-ukind="month">按月</button>
+              </div>
+              <input type="date" id="histUsageDate" />
+              <input type="month" id="histUsageMonth" class="hidden" />
+            </div>
+          </div>
+          <div class="analytics-grid" style="margin-top: 12px; margin-bottom: 0;">
+            <div>
+              <h3 class="hist-subhead">网页域名排行</h3>
+              <ul class="list" id="histPeriodDomains"></ul>
+            </div>
+            <div>
+              <h3 class="hist-subhead">桌面应用排行</h3>
+              <ul class="list" id="histPeriodApps"></ul>
+            </div>
+          </div>
+        </section>
+      </main>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗提醒 / Idle 返回确认 Modal -->
+  <div class="modal-backdrop hidden" id="popupModal">
+    <div class="modal-card">
+      <div class="modal-badge" id="modalBadge">状态提醒</div>
+      <h2 id="modalTitle">提示</h2>
+      <div class="modal-msg" id="modalMsg"></div>
+      <div class="modal-actions" id="modalActions"></div>
+    </div>
+  </div>
+
+  <script src="/world_map.js?v=19"></script>
+  <script src="/js/core.js?v=19"></script>
+  <script src="/js/geo_proj.js?v=19"></script>
+  <script src="/js/tile_layer.js?v=19"></script>
+  <script src="/js/map_overlay.js?v=19"></script>
+  <script src="/js/ambient.js?v=19"></script>
+  <script src="/flight_map.js?v=19"></script>
+  <script src="/js/trip_planner.js?v=19"></script>
+  <script src="/js/dashboard.js?v=19"></script>
+  <script src="/js/companion.js?v=19"></script>
+  <script src="/js/rules_editor.js?v=19"></script>
+  <script src="/js/history.js?v=19"></script>
+  <script src="/app.js?v=19"></script>
+</body>
+</html>
