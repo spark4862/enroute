@@ -36,7 +36,7 @@
   async function postJson(path, payload) {
     const res = await fetch(`${API_BASE}${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Workbench-Secret": window.LW_SECRET || "" },
       body: JSON.stringify(payload || {}),
     });
     const data = await res.json();
@@ -59,18 +59,52 @@
     };
   }
 
+  function fmtMin(seconds) {
+    return `${Math.max(0, Math.round((Number(seconds) || 0) / 60))} 分钟`;
+  }
+
+  // 把「被拦截」变成一次有信息量的选择：今天专注了多少、还剩多少娱乐额度、放行要付出什么
+  function renderDecision(dash) {
+    const panel = document.getElementById("decisionPanel");
+    if (!panel) return;
+    const q = dash.play_quota || {};
+    const goal = dash.daily_goal || {};
+    document.getElementById("decFocus").textContent = `${fmtMin(goal.focus_seconds)} / ${fmtMin(goal.goal_seconds)}`;
+    document.getElementById("decPlay").textContent = fmtMin(q.remaining_seconds);
+    document.getElementById("decCont").textContent = `${fmtMin(q.continuous_used_seconds)} / ${fmtMin(q.max_continuous_seconds)}`;
+
+    const maxMin = Math.floor((q.max_requestable_seconds || 0) / 60);
+    const note = document.getElementById("decNote");
+    if (q.play_locked) {
+      note.textContent = q.play_lock_reason || "娱乐额度正在冷却，需先休息或专注一轮。";
+    } else if (maxMin < 1) {
+      note.textContent = "今日娱乐额度已用完，继续专注可以赚取更多额度。";
+    } else {
+      note.textContent = `现在放行会从今日额度扣除，最多可申请 ${maxMin} 分钟（余额 ${fmtMin(q.remaining_seconds)}）。`;
+    }
+    panel.style.display = "block";
+  }
+
   function startOneSecFlow(dash) {
     if (!oneSecBox) return;
     oneSecBox.style.display = "block";
     const delaySec = Math.max(3, Math.min(30, Number(dash.one_sec_delay_seconds) || 8));
+    const total = delaySec;
     let left = delaySec;
-    oneSecText.textContent = `One Sec 正念缓冲：深呼吸等待 ${left} 秒确认意图…`;
+    oneSecOrb?.style.setProperty("--breath-duration", `${total}s`);
     oneSecActions.innerHTML = "";
+
+    const renderBreath = () => {
+      const ratio = (total - left) / total;
+      const phase = ratio < 0.35 ? "吸气…" : ratio < 0.5 ? "屏息…" : "呼气…";
+      oneSecText.textContent = `跟着圆环${phase}还剩 ${left} 秒`;
+    };
+    renderBreath();
 
     const timer = setInterval(() => {
       left -= 1;
       if (left > 0) {
-        oneSecText.textContent = `One Sec 正念缓冲：深呼吸等待 ${left} 秒确认意图…`;
+        renderBreath();
         return;
       }
       clearInterval(timer);
@@ -112,9 +146,13 @@
 
   async function initState() {
     try {
-      const res = await fetch(`${API_BASE}/api/status`, { cache: "no-store" });
+      const res = await fetch(`${API_BASE}/api/status`, {
+        cache: "no-store",
+        headers: { "X-Workbench-Secret": window.LW_SECRET || "" },
+      });
       if (!res.ok) return;
       const dash = await res.json();
+      renderDecision(dash);
       if (badgeEl) {
         const modeMap = { rest: "休息护栏", focus: "专注护栏", play: "娱乐限制" };
         badgeEl.textContent = `${modeMap[dash.mode] || "模式拦截"}${dash.strict_mode ? " · 🔒 严格锁" : ""}`;

@@ -8,6 +8,8 @@
   const GCJ_EE = 0.00669342162296594323;
 
   let vectorCache = null;
+  let vectorLoadStarted = false;
+  let onVectorReady = null;
 
   const MAP_REF_CITIES = [
     { name: "北京", lon: 116.407, lat: 39.904 },
@@ -141,14 +143,44 @@
     return out;
   }
 
-  function ensureVectorCache() {
-    if (vectorCache) return vectorCache;
-    vectorCache = {
+  function buildVectorCache() {
+    return {
       countries: _buildLayerCache(window.WORLD_MAP_POLYGONS),
       lakes: _buildLayerCache(window.WORLD_LAKES_POLYGONS),
       admin1: _buildLayerCache(window.WORLD_ADMIN1_LINES),
     };
-    return vectorCache;
+  }
+
+  // 离线矢量数据约 1.8MB，改成首次绘制地图时按需加载，避免拖慢首屏
+  function loadWorldMapScript() {
+    return new Promise((resolve, reject) => {
+      const el = document.createElement("script");
+      el.src = "/world_map.js?v=19";
+      el.onload = () => resolve();
+      el.onerror = () => reject(new Error("world_map.js 加载失败"));
+      document.head.appendChild(el);
+    });
+  }
+
+  function ensureVectorCache() {
+    if (vectorCache) return vectorCache;
+    if (!vectorLoadStarted) {
+      vectorLoadStarted = true;
+      loadWorldMapScript()
+        .then(() => {
+          vectorCache = buildVectorCache();
+          if (onVectorReady) onVectorReady();
+        })
+        .catch(() => {
+          vectorLoadStarted = false;
+        });
+    }
+    return null;
+  }
+
+  function setVectorReadyCallback(cb) {
+    onVectorReady = cb;
+    if (vectorCache && cb) cb();
   }
 
   function roundedRectPath(ctx, x, y, w, h, r) {
@@ -222,6 +254,7 @@
     outOfChinaGcjArea,
     wgs84ToGcj02,
     ensureVectorCache,
+    setVectorReadyCallback,
     roundedRectPath,
     buildPolylineTrack,
     interpolateTrack,

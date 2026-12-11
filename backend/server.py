@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import signal
@@ -20,6 +21,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from compaction import run_compaction
+from db_schema import load_or_create_secret
 from history_service import build_history_export, build_hub_atlas, get_history_overview, get_period_usage, search_history_logs
 from reports import format_weekly_markdown, trigger_macos_dnd
 from state_machine import WorkbenchEngine
@@ -50,6 +52,7 @@ class WorkbenchServer:
         self.db = Database(db_path)
         self.engine = WorkbenchEngine(self.db, config_path=config_path)
         cfg = load_config(config_path)
+        self.secret = (os.environ.get("WORKBENCH_SECRET") or "").strip() or load_or_create_secret(config_path)
         self.host = host
         self.port = int(port if port is not None else os.environ.get("WORKBENCH_PORT", cfg.get("port", 18421)))
         self._httpd: ThreadingHTTPServer | None = None
@@ -60,6 +63,7 @@ class WorkbenchServer:
         engine = self.engine
         db = self.db
         web_dir = WEB_DIR
+        api_secret = self.secret
 
         class Handler(SimpleHTTPRequestHandler):
             def __init__(self, *args, **kwargs):
@@ -78,7 +82,30 @@ class WorkbenchServer:
                 # 本地 Chrome MV3 扩展从 chrome-extension:// 源访问 127.0.0.1 API，需要允许跨域
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-                self.send_header("Access-Control-Allow-Headers", "Content-Type")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Workbench-Secret")
+
+            def _require_auth(self, path: str) -> bool:
+                if not path.startswith("/api/"):
+                    return True
+                if hmac.compare_digest(self.headers.get("X-Workbench-Secret", ""), api_secret):
+                    return True
+                self._send_json({"ok": False, "message": "未授权：缺少或错误的共享密钥"}, 401)
+                return False
+
+            def _send_html_with_secret(self, file_path: Path) -> None:
+                try:
+                    html = file_path.read_text(encoding="utf-8")
+                except OSError:
+                    self._send_json({"ok": False, "message": "Not Found"}, 404)
+                    return
+                injected = f"<script>window.LW_SECRET = {json.dumps(api_secret)};</script>"
+                html = html.replace("</head>", f"{injected}\n</head>", 1) if "</head>" in html else injected + html
+                data = html.encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
 
             def _send_json(self, payload: Any, status: int = 200) -> None:
                 data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -109,6 +136,9 @@ class WorkbenchServer:
                 parsed = urlparse(self.path)
                 path = parsed.path
                 qs = parse_qs(parsed.query)
+
+                if not self._require_auth(path):
+                    return
 
                 if path == "/api/health":
                     self._send_json({"ok": True, "mode": engine.mode, "extension_path": str(ROOT_DIR / "extension")})
@@ -188,12 +218,15 @@ class WorkbenchServer:
                         self._send_json({"ok": False, "message": str(err)}, 400)
                     return
 
-                if path == "/" or path == "/index.html":
-                    self.path = "/index.html"
+                if path in ("/", "/index.html", "/blocked.html"):
+                    self._send_html_with_secret(web_dir / ("blocked.html" if path == "/blocked.html" else "index.html"))
+                    return
                 super().do_GET()
 
             def do_POST(self) -> None:
                 path = urlparse(self.path).path
+                if not self._require_auth(path):
+                    return
                 body = self._read_json()
 
                 if path == "/api/mode/focus":
@@ -357,7 +390,10 @@ class WorkbenchServer:
                 self._send_json({"ok": False, "message": "Not Found"}, 404)
 
             def do_DELETE(self) -> None:
-                parts = urlparse(self.path).path.strip("/").split("/")
+                raw_path = urlparse(self.path).path
+                if not self._require_auth(raw_path):
+                    return
+                parts = raw_path.strip("/").split("/")
                 if len(parts) == 3 and parts[0] == "api" and parts[1] == "tasks" and parts[2].isdigit():
                     ok = db.delete_task(int(parts[2]))
                     self._send_json({"ok": ok, "status": engine.get_dashboard()})

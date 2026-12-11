@@ -216,6 +216,25 @@
         LW.showToast(`请手动复制：${path}`, "info");
       }
     });
+
+    const pairPortEl = document.getElementById("pairPortCode");
+    if (pairPortEl) pairPortEl.textContent = location.port || "18421";
+    const pairSecretEl = document.getElementById("pairSecretCode");
+    if (pairSecretEl) pairSecretEl.textContent = window.LW_SECRET || "（后端未注入密钥）";
+
+    document.getElementById("btnCopyPairSecret")?.addEventListener("click", async () => {
+      const secret = window.LW_SECRET || "";
+      if (!secret) {
+        LW.showToast("当前页面未注入密钥，请从工作台应用内打开本页面");
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(secret);
+        LW.showToast("共享密钥已复制到剪贴板", "info");
+      } catch {
+        LW.showToast(`请手动复制：${secret}`, "info");
+      }
+    });
   }
 
   LW.rules = { getAppRuleType, getWebRuleType, renderFocusPresetOptions, renderRulesEditorIfNeeded, bindRulesEditor };

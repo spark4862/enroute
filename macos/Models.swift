@@ -5,6 +5,33 @@ import Cocoa
 let SERVER_PORT = Int(ProcessInfo.processInfo.environment["WORKBENCH_PORT"] ?? "") ?? 18421
 let BASE_URL = URL(string: "http://127.0.0.1:\(SERVER_PORT)")!
 
+// 与后端共享的密钥：后端据此校验本机调用方，避免其他进程占用端口后接管护栏
+var WORKBENCH_SECRET = ""
+
+func ensureWorkbenchSecret(root: URL) -> String {
+    let path = root.appendingPathComponent("data/.workbench-secret")
+    if let existing = try? String(contentsOf: path, encoding: .utf8) {
+        let trimmed = existing.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+    }
+    var bytes = [UInt8](repeating: 0, count: 32)
+    arc4random_buf(&bytes, bytes.count)
+    let secret = Data(bytes).base64EncodedString()
+        .replacingOccurrences(of: "+", with: "-")
+        .replacingOccurrences(of: "/", with: "_")
+        .replacingOccurrences(of: "=", with: "")
+    try? FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? secret.write(to: path, atomically: true, encoding: .utf8)
+    try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path.path)
+    return secret
+}
+
+func makeAuthorizedRequest(_ url: URL, timeout: TimeInterval) -> URLRequest {
+    var req = URLRequest(url: url, timeoutInterval: timeout)
+    req.setValue(WORKBENCH_SECRET, forHTTPHeaderField: "X-Workbench-Secret")
+    return req
+}
+
 let SYSTEM_PROTECTED_APPS: Set<String> = [
     "loginwindow",
     "NotificationCenter",

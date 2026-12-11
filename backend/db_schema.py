@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import secrets
 import sqlite3
 import time
 from datetime import date
@@ -18,11 +19,32 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
 CONFIG_PATH = DATA_DIR / "config.json"
 DB_PATH = DATA_DIR / "workbench.db"
+SECRET_FILENAME = ".workbench-secret"
 FOCUS_WATCH_CONFIG = ROOT_DIR.parent / "focus-watch" / "config.json"
+
+
+def resolve_secret_path(config_path: Path = CONFIG_PATH) -> Path:
+    return Path(config_path).parent / SECRET_FILENAME
+
+
+def load_or_create_secret(config_path: Path = CONFIG_PATH) -> str:
+    """读取或首次生成本机共享密钥（0600），供浏览器扩展与原生宿主在调用 API 时校验身份。"""
+    path = resolve_secret_path(config_path)
+    if path.exists():
+        secret = path.read_text(encoding="utf-8").strip()
+        if secret:
+            return secret
+    path.parent.mkdir(parents=True, exist_ok=True)
+    secret = secrets.token_urlsafe(32)
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(secret)
+    return secret
 
 SCHEMA_SQL = """
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;
+PRAGMA wal_autocheckpoint=200;
 
 CREATE TABLE IF NOT EXISTS tasks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

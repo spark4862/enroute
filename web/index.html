@@ -683,6 +683,13 @@
                 <code id="extPathCode">/Users/xuhongyang/Documents/life-workbench/extension</code>
                 <button type="button" class="btn secondary small" id="btnCopyExtPath">复制路径</button>
               </div>
+              <p>3. 打开扩展的「选项」页，填入下面端口与共享密钥并保存，扩展才会接受本工作台的策略：</p>
+              <div class="path-copy-row">
+                <code id="pairPortCode">18421</code>
+                <code id="pairSecretCode">—</code>
+                <button type="button" class="btn secondary small" id="btnCopyPairSecret">复制密钥</button>
+              </div>
+              <p class="muted">密钥由后端生成并保存在 <code>data/.workbench-secret</code>（仅本机可读）。未配对时扩展不做任何拦截。</p>
               <p class="muted">Safari 用户无需扩展，由宿主自动通过 AppleScript 读取并拦截。</p>
             </div>
           </section>
@@ -855,7 +862,6 @@
     </div>
   </div>
 
-  <script src="/world_map.js?v=19"></script>
   <script src="/js/core.js?v=19"></script>
   <script src="/js/geo_proj.js?v=19"></script>
   <script src="/js/tile_layer.js?v=19"></script>

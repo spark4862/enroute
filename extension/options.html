@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>人生工作台 · 扩展配对</title>
+  <style>
+    body { font: 13px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; margin: 0; padding: 20px; background: #f8fafc; color: #0f172a; }
+    h1 { font-size: 16px; margin: 0 0 4px; }
+    p { margin: 0 0 14px; color: #475569; }
+    label { display: block; margin-bottom: 4px; font-weight: 600; }
+    input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; margin-bottom: 12px; background: #fff; }
+    .row { display: flex; gap: 8px; }
+    button { padding: 8px 14px; border: 0; border-radius: 8px; font: inherit; cursor: pointer; background: #0f172a; color: #fff; }
+    button.sec { background: #e2e8f0; color: #0f172a; }
+    #status { margin-top: 14px; min-height: 20px; }
+    #status.err { color: #e11d48; }
+    #status.ok { color: #059669; }
+    code { background: #e2e8f0; padding: 1px 5px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <h1>扩展配对</h1>
+  <p>在工作台「预设与规则 → 扩展配对」中复制共享密钥，填入下方后保存。密钥只保存在本机浏览器中。</p>
+
+  <label for="port">工作台端口</label>
+  <input id="port" type="number" min="1" max="65535" value="18421" />
+
+  <label for="secret">共享密钥</label>
+  <input id="secret" type="text" spellcheck="false" autocomplete="off" placeholder="粘贴工作台显示的密钥" />
+
+  <div class="row">
+    <button id="save">保存</button>
+    <button id="test" class="sec">测试连接</button>
+    <button id="clear" class="sec">清除配对</button>
+  </div>
+  <div id="status"></div>
+
+  <script src="options.js"></script>
+</body>
+</html>

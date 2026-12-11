@@ -85,7 +85,7 @@
 
   LW.api = async function (path, options = {}) {
     const res = await fetch(path, {
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Workbench-Secret": window.LW_SECRET || "" },
       ...options,
     });
     const json = await res.json();

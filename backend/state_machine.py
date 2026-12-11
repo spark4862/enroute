@@ -391,6 +391,15 @@ class WorkbenchEngine:
                     "earned_eligible": earned_eligible,
                     "min_effective_minutes": min_eff_min,
                     "can_reflect": bool(finished_sid),
+                    "trip": (
+                        {
+                            "title": completed_trip["title"],
+                            "vehicle_type": completed_trip["vehicle_type"],
+                            "total_km": completed_trip["total_km"],
+                        }
+                        if completed_trip
+                        else None
+                    ),
                 },
             )
 

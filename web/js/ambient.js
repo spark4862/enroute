@@ -3,10 +3,10 @@
 (function () {
   const LW = (window.LW = window.LW || {});
   const TRACKS = {
-    flight: { label: "客舱巡航", cutoff: 260, q: 0.7, humFreq: 92, humGain: 0.045, chime: "none" },
-    hsr: { label: "高铁铁轨", cutoff: 420, q: 0.9, humFreq: 64, humGain: 0.025, chime: "rail" },
-    highway: { label: "雨夜高速", cutoff: 340, q: 0.8, humFreq: 78, humGain: 0.03, chime: "rain" },
-    rain: { label: "林间细雨", cutoff: 1450, q: 0.5, humFreq: 0, humGain: 0, chime: "rain" },
+    flight: { label: "客舱巡航", cutoff: 260, q: 0.7, humFreq: 92, humGain: 0.045 },
+    hsr: { label: "高铁铁轨", cutoff: 420, q: 0.9, humFreq: 64, humGain: 0.025 },
+    highway: { label: "雨夜高速", cutoff: 340, q: 0.8, humFreq: 78, humGain: 0.03 },
+    rain: { label: "林间细雨", cutoff: 1450, q: 0.5, humFreq: 0, humGain: 0 },
   };
 
   let ctx = null;
@@ -19,12 +19,16 @@
   let playing = false;
   let currentTrack = "flight";
   let volume = 0.35;
+  let lastVehicle = null;
+  let userPickedTrack = false;
+  let resumeOnNextFocus = false;
 
   try {
     const savedTrack = localStorage.getItem("lw_ambient_track");
     if (savedTrack && TRACKS[savedTrack]) currentTrack = savedTrack;
     const savedVol = Number(localStorage.getItem("lw_ambient_vol"));
     if (!Number.isNaN(savedVol) && savedVol >= 0 && savedVol <= 1) volume = savedVol;
+    resumeOnNextFocus = localStorage.getItem("lw_ambient_on") === "1";
   } catch {}
 
   function createNoiseBuffer(audioCtx) {
@@ -51,12 +55,64 @@
     osc.type = "triangle";
     osc.frequency.setValueAtTime(118, now);
     osc.frequency.exponentialRampToValueAtTime(52, now + 0.08);
-    g.gain.setValueAtTime(0.05, now);
+    g.gain.setValueAtTime(0.035 + Math.random() * 0.03, now);
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
     osc.connect(g);
     g.connect(masterGain);
     osc.start(now);
     osc.stop(now + 0.1);
+  }
+
+  // 固定间隔的轨缝声循环感明显，改为 ±15% 随机间隔
+  function scheduleRailClack() {
+    if (!playing) return;
+    railTimer = setTimeout(() => {
+      triggerRailClack();
+      scheduleRailClack();
+    }, 1150 * (0.85 + Math.random() * 0.3));
+  }
+
+  function ensureContext() {
+    if (ctx) return ctx;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    ctx = new AudioCtx();
+    masterGain = ctx.createGain();
+    masterGain.gain.value = volume * 0.45;
+    masterGain.connect(ctx.destination);
+
+    filterNode = ctx.createBiquadFilter();
+    filterNode.type = "lowpass";
+    filterNode.connect(masterGain);
+
+    humOsc = ctx.createOscillator();
+    humOsc.type = "sine";
+    humGain = ctx.createGain();
+    humOsc.connect(humGain);
+    humGain.connect(masterGain);
+    humOsc.start();
+    return ctx;
+  }
+
+  function playChime(kind = "arrive") {
+    if (!ensureContext()) return;
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const notes = kind === "arrive" ? [523.25, 659.25, 783.99] : [783.99, 1046.5];
+    notes.forEach((freq, i) => {
+      const at = now + i * 0.16;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, at);
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(0.12, at + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.9);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(at);
+      osc.stop(at + 1.0);
+    });
   }
 
   function applyTrackParams() {
@@ -76,25 +132,7 @@
   }
 
   function start() {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return false;
-    if (!ctx) {
-      ctx = new AudioCtx();
-      masterGain = ctx.createGain();
-      masterGain.gain.value = volume * 0.45;
-      masterGain.connect(ctx.destination);
-
-      filterNode = ctx.createBiquadFilter();
-      filterNode.type = "lowpass";
-      filterNode.connect(masterGain);
-
-      humOsc = ctx.createOscillator();
-      humOsc.type = "sine";
-      humGain = ctx.createGain();
-      humOsc.connect(humGain);
-      humGain.connect(masterGain);
-      humOsc.start();
-    }
+    if (!ensureContext()) return false;
     if (ctx.state === "suspended") ctx.resume().catch(() => {});
     if (!noiseSource) {
       noiseSource = ctx.createBufferSource();
@@ -104,18 +142,20 @@
       noiseSource.start();
     }
     playing = true;
+    resumeOnNextFocus = true;
+    try { localStorage.setItem("lw_ambient_on", "1"); } catch {}
     applyTrackParams();
-    if (!railTimer) {
-      railTimer = setInterval(triggerRailClack, 1150);
-    }
+    if (!railTimer) scheduleRailClack();
     syncUi();
     return true;
   }
 
   function stop() {
     playing = false;
+    resumeOnNextFocus = false;
+    try { localStorage.setItem("lw_ambient_on", "0"); } catch {}
     if (railTimer) {
-      clearInterval(railTimer);
+      clearTimeout(railTimer);
       railTimer = null;
     }
     if (noiseSource) {
@@ -141,6 +181,7 @@
   function setTrack(track) {
     if (!TRACKS[track]) return;
     currentTrack = track;
+    userPickedTrack = true;
     try { localStorage.setItem("lw_ambient_track", track); } catch {}
     applyTrackParams();
     syncUi();
@@ -155,12 +196,22 @@
     syncUi();
   }
 
+  // 载具变化时自动切到对应音轨；用户手动选过音轨则本段旅途内不再覆盖
   function syncWithVehicle(vt) {
-    if (TRACKS[vt] && !playing) {
-      currentTrack = vt;
-      const sel = document.getElementById("ambientTrackSelect");
-      if (sel) sel.value = vt;
-    }
+    if (vt === lastVehicle) return;
+    lastVehicle = vt;
+    const shouldFollow = !userPickedTrack && TRACKS[vt];
+    userPickedTrack = false;
+    if (!shouldFollow) return;
+    currentTrack = vt;
+    applyTrackParams();
+    syncUi();
+  }
+
+  // 上次开着白噪音的话，新一段专注开始时自动恢复
+  function autoResumeIfEnabled() {
+    if (playing || !resumeOnNextFocus) return;
+    start();
   }
 
   function syncUi() {
@@ -192,5 +243,5 @@
     syncUi();
   }
 
-  LW.ambient = { toggle, start, stop, setTrack, setVolume, syncWithVehicle, bindAmbient, isPlaying: () => playing };
+  LW.ambient = { toggle, start, stop, setTrack, setVolume, syncWithVehicle, autoResumeIfEnabled, playChime, bindAmbient, isPlaying: () => playing };
 })();

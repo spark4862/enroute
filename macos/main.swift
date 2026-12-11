@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     var lastAlertTime: Date = .distantPast
     var lastPopupId: Int = 0
     var lastSafariCheckAt: Date = .distantPast
+    var safariAutomationAlertShown = false
 
     var signalSources: [DispatchSourceSignal] = []
 
@@ -30,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     func applicationDidFinishLaunching(_ notification: Notification) {
         ensureSingleInstance()
         setupSignalHandlers()
+        WORKBENCH_SECRET = ensureWorkbenchSecret(root: projectRoot)
         startBackendIfNeeded()
         setupMenu()
         setupStatusBar()
@@ -88,7 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         let sem = DispatchSemaphore(value: 0)
         var alive = false
         let url = BASE_URL.appendingPathComponent("api/health")
-        var req = URLRequest(url: url, timeoutInterval: 0.4)
+        var req = makeAuthorizedRequest(url, timeout: 0.4)
         req.cachePolicy = .reloadIgnoringLocalCacheData
         URLSession.shared.dataTask(with: req) { _, resp, _ in
             if let http = resp as? HTTPURLResponse, http.statusCode == 200 {
@@ -118,6 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         proc.currentDirectoryURL = projectRoot
         var env = ProcessInfo.processInfo.environment
         env["WORKBENCH_PORT"] = "\(SERVER_PORT)"
+        env["WORKBENCH_SECRET"] = WORKBENCH_SECRET
         proc.environment = env
 
         do {

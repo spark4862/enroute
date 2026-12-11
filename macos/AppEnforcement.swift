@@ -76,7 +76,7 @@ extension AppDelegate {
 
     func postJSON(_ path: String, payload: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
-        var req = URLRequest(url: BASE_URL.appendingPathComponent(path), timeoutInterval: 1.0)
+        var req = makeAuthorizedRequest(BASE_URL.appendingPathComponent(path), timeout: 1.0)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = data
@@ -95,7 +95,7 @@ extension AppDelegate {
     }
 
     func refreshPolicy() {
-        var req = URLRequest(url: BASE_URL.appendingPathComponent("api/policy"), timeoutInterval: 1.0)
+        var req = makeAuthorizedRequest(BASE_URL.appendingPathComponent("api/policy"), timeout: 1.0)
         req.cachePolicy = .reloadIgnoringLocalCacheData
         URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
             guard let self, let data,
@@ -301,6 +301,9 @@ extension AppDelegate {
             let script = NSAppleScript(source: "tell application \"Safari\" to if (count of documents) > 0 then get URL of front document")
             var err: NSDictionary?
             guard let res = script?.executeAndReturnError(&err), let urlStr = res.stringValue, !urlStr.isEmpty else {
+                if let code = err?[NSAppleScript.errorNumber] as? Int, code == -1743 {
+                    self.reportSafariAutomationDenied()
+                }
                 return
             }
 
@@ -310,7 +313,7 @@ extension AppDelegate {
 
             let sem = DispatchSemaphore(value: 0)
             var verdict: EvalURLResult?
-            URLSession.shared.dataTask(with: evalURL) { data, _, _ in
+            URLSession.shared.dataTask(with: makeAuthorizedRequest(evalURL, timeout: 1.0)) { data, _, _ in
                 if let data {
                     verdict = try? JSONDecoder().decode(EvalURLResult.self, from: data)
                 }
@@ -335,6 +338,19 @@ extension AppDelegate {
             } else {
                 self.postTelemetry(url: urlStr, blocked: false, seconds: 2.0, source: "safari")
             }
+        }
+    }
+
+    /// Safari 自动化权限被拒时提示一次，避免网页护栏静默失效
+    func reportSafariAutomationDenied() {
+        DispatchQueue.main.async {
+            if self.safariAutomationAlertShown { return }
+            self.safariAutomationAlertShown = true
+            let alert = NSAlert()
+            alert.messageText = "Safari 网页护栏未授权"
+            alert.informativeText = "工作台需要「自动化」权限才能读取并拦截 Safari 标签页。请在 系统设置 → 隐私与安全性 → 自动化 中，允许「人生工作台」控制 Safari。"
+            alert.addButton(withTitle: "知道了")
+            alert.runModal()
         }
     }
 }

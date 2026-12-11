@@ -125,12 +125,25 @@
     });
   }
 
-  function openReflectionModal(sessionId, title, msgText, badgeText) {
+  function openReflectionModal(sessionId, title, msgText, badgeText, trip) {
+    const arrivalHtml = trip
+      ? `
+        <div style="display:flex;align-items:center;gap:14px;margin:14px 0;padding:12px 14px;border-radius:12px;border:1px solid rgba(148,163,184,0.28);background:rgba(148,163,184,0.10);">
+          <div id="modalArrivalStamp" style="flex-shrink:0;width:62px;height:62px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;letter-spacing:1px;color:#059669;border:2px dashed #10b981;">已抵达</div>
+          <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
+            <strong style="font-size:14px;">${LW.escapeHtml(trip.title || "")}</strong>
+            <span style="font-size:13px;color:var(--muted);">里程 +${LW.escapeHtml(String(trip.total_km ?? 0))} km 已计入护照</span>
+          </div>
+        </div>
+      `
+      : "";
+
     LW.showModal({
       badge: badgeText || "专注成果打卡",
       title,
       bodyHtml: `
         <div style="white-space:pre-line;">${LW.escapeHtml(msgText)}</div>
+        ${arrivalHtml}
         <input type="text" class="reflection-box" id="modalReflectionInput" placeholder="一句话成果打卡：本轮推进了什么？（选填）" />
       `,
       actions: [
@@ -155,6 +168,17 @@
         },
       ],
     });
+
+    if (!trip) return;
+    LW.ambient?.playChime("arrive");
+    document.getElementById("modalArrivalStamp")?.animate(
+      [
+        { transform: "scale(2.1) rotate(-18deg)", opacity: 0 },
+        { transform: "scale(0.94) rotate(-6deg)", opacity: 1, offset: 0.7 },
+        { transform: "scale(1) rotate(-6deg)", opacity: 1 },
+      ],
+      { duration: 620, easing: "cubic-bezier(0.2, 0.9, 0.3, 1)" }
+    );
   }
 
   function handleCompanionAction(action) {
@@ -200,7 +224,7 @@
     const badgeText = policy.mode === "rest" ? LW.formatRestLabel(policy.rest_kind) : LW.MODE_LABELS[policy.mode] || "提醒";
 
     if (p.kind === "focus_completed" && p.extra?.can_reflect && p.extra?.session_id) {
-      openReflectionModal(p.extra.session_id, p.title, p.message, badgeText);
+      openReflectionModal(p.extra.session_id, p.title, p.message, badgeText, p.extra.trip || null);
       LW.notifyNative({ type: "bringToFront" });
       return;
     }

@@ -8,19 +8,26 @@
 
   const VALID_STYLES = new Set(["amap_vec", "amap_sat"]);
   const savedStyle = typeof localStorage !== "undefined" ? localStorage.getItem("lw_map_style") : null;
+  // 用户未显式选择底图时，跟随界面主题，避免浅色主题配卫星底图或深色主题配浅色底图
+  const defaultStyle = document.documentElement.getAttribute("data-theme") === "dark" ? "amap_sat" : "amap_vec";
 
   window.MapCamera = {
     mode: "fit", // "fit" | "follow" | "manual"
     useTiles: typeof localStorage !== "undefined" ? localStorage.getItem("lw_map_tiles") !== "0" : true,
-    tileStyle: savedStyle && VALID_STYLES.has(savedStyle) ? savedStyle : "amap_vec",
+    tileStyle: savedStyle && VALID_STYLES.has(savedStyle) ? savedStyle : defaultStyle,
     centerU: G.lonToU(118.8),
     centerV: G.latToV(35.0),
     zoom: 5.5,
+    followZoom: null,
     lastTripKey: "",
   };
 
   // 瓦片异步到货时递增，用于让静态底图缓存失效并重绘
   let tileEpoch = 0;
+
+  G.setVectorReadyCallback?.(() => {
+    tileEpoch += 1;
+  });
 
   window.setMapTileCallback = (cb) =>
     T.setTileLoadedCallback(() => {
@@ -69,10 +76,10 @@
   };
 
   window.setMapCameraMode = function (mode) {
-    window.MapCamera.mode = mode;
-    if (mode === "follow" && window.MapCamera.zoom < 7.5) {
-      window.MapCamera.zoom = 8.8;
-    }
+    const cam = window.MapCamera;
+    cam.mode = mode;
+    // 目标缩放交给渲染管线缓动过渡，不在这里直接改 zoom
+    cam.followZoom = mode === "follow" && cam.zoom < 7.5 ? 8.8 : null;
   };
 
   window.toggleMapTiles = function () {
@@ -150,6 +157,59 @@
 
   const projCache = { key: "", pts: null };
 
+  // 相机在 fit / follow 之间切换时做 320ms 缓动，避免瞬移丢失方位感；manual 模式保持用户操作不被覆盖
+  const camAnim = { active: false, from: null, startedAt: 0, duration: 320, lastMode: "" };
+
+  function applyCamera(cam, target, nowMs) {
+    if (cam.mode === "manual") {
+      camAnim.active = false;
+      camAnim.lastMode = cam.mode;
+      cam.followZoom = null;
+      return;
+    }
+    if (camAnim.lastMode !== cam.mode) {
+      camAnim.lastMode = cam.mode;
+      camAnim.active = true;
+      camAnim.from = { centerU: cam.centerU, centerV: cam.centerV, zoom: cam.zoom };
+      camAnim.startedAt = nowMs;
+    }
+    if (!camAnim.active) {
+      cam.centerU = target.centerU;
+      cam.centerV = target.centerV;
+      cam.zoom = target.zoom;
+      return;
+    }
+    const t = Math.min(1, (nowMs - camAnim.startedAt) / camAnim.duration);
+    const e = t * t * (3 - 2 * t);
+    cam.centerU = camAnim.from.centerU + (target.centerU - camAnim.from.centerU) * e;
+    cam.centerV = camAnim.from.centerV + (target.centerV - camAnim.from.centerV) * e;
+    cam.zoom = camAnim.from.zoom + (target.zoom - camAnim.from.zoom) * e;
+    if (t >= 1) {
+      camAnim.active = false;
+      cam.followZoom = null;
+    }
+  }
+
+  function smoothCurve(t) {
+    const c = Math.max(0, Math.min(1, t));
+    return c * c * (3 - 2 * c);
+  }
+
+  // 起降 / 进出站阶段用缓动曲线还原速度与高度变化，巡航段加一点轻微抖动让读数更像仪表
+  function cruiseReadouts(vt, p, baseSpeed) {
+    if (vt === "flight") {
+      const climb = p < 0.1 ? smoothCurve(p / 0.1) : p > 0.88 ? smoothCurve((1 - p) / 0.12) : 1;
+      const alt = Math.round(10600 * climb + (climb >= 1 ? Math.sin(p * 42) * 60 : 0));
+      const speed = Math.round(baseSpeed * (0.35 + 0.65 * climb) + (climb >= 1 ? Math.sin(p * 57) * baseSpeed * 0.01 : 0));
+      return { altM: Math.max(0, alt), speedKmh: Math.max(0, speed) };
+    }
+    if (vt === "hsr") {
+      const run = p < 0.06 ? smoothCurve(p / 0.06) : p > 0.94 ? smoothCurve((1 - p) / 0.06) : 1;
+      return { altM: 0, speedKmh: Math.round(baseSpeed * (0.5 + 0.5 * run) + (run >= 1 ? Math.sin(p * 63) * baseSpeed * 0.008 : 0)) };
+    }
+    return { altM: 0, speedKmh: Math.round(baseSpeed + Math.sin(p * 51) * baseSpeed * 0.012) };
+  }
+
   function resolveFrameStyle(requestedStyle, geom, cam) {
     const req = VALID_STYLES.has(requestedStyle) ? requestedStyle : "amap_vec";
     const cLon = G.uToLon(cam.centerU);
@@ -185,6 +245,7 @@
 
   function drawVectorPolygons(ctx, uvToScreen, bounds, isDarkMap) {
     const vcache = G.ensureVectorCache();
+    if (!vcache) return;
     function paint(items, fillColor, strokeColor, lineWidth, fill) {
       if (fill) ctx.fillStyle = fillColor;
       if (strokeColor) {
@@ -342,27 +403,33 @@
       cam.mode = "fit";
     }
 
+    const nowMs = animTimeMs || Date.now();
     const rawTrack = getTrack(geom, false);
+    let target;
     if (cam.mode === "fit") {
-      Object.assign(cam, getFitCamera(rawTrack, cw, ch, vt, false));
+      target = getFitCamera(rawTrack, cw, ch, vt, false);
     } else if (cam.mode === "follow") {
       const uvRaw = G.interpolateTrack(rawTrack, p);
-      cam.centerU = uvRaw.pt[0];
-      cam.centerV = uvRaw.pt[1] + 52 / (TILE_SIZE * Math.pow(2, cam.zoom));
+      const followZoom = cam.followZoom ?? cam.zoom;
+      target = { centerU: uvRaw.pt[0], centerV: uvRaw.pt[1] + 52 / (TILE_SIZE * Math.pow(2, followZoom)), zoom: followZoom };
+    } else {
+      target = { centerU: cam.centerU, centerV: cam.centerV, zoom: cam.zoom };
     }
 
-    const styleInfo = resolveFrameStyle(cam.tileStyle, geom, cam);
+    const styleInfo = resolveFrameStyle(cam.tileStyle, geom, target);
     const useGcj = cam.useTiles && styleInfo.useGcj;
     const isDarkMap = styleInfo.isDark;
 
     const track = useGcj ? getTrack(geom, true) : rawTrack;
     const uvInterp = G.interpolateTrack(track, p);
     if (useGcj && cam.mode === "fit") {
-      Object.assign(cam, getFitCamera(track, cw, ch, vt, true));
+      target = getFitCamera(track, cw, ch, vt, true);
     } else if (useGcj && cam.mode === "follow") {
-      cam.centerU = uvInterp.pt[0];
-      cam.centerV = uvInterp.pt[1] + 52 / (TILE_SIZE * Math.pow(2, cam.zoom));
+      const followZoom = cam.followZoom ?? cam.zoom;
+      target = { centerU: uvInterp.pt[0], centerV: uvInterp.pt[1] + 52 / (TILE_SIZE * Math.pow(2, followZoom)), zoom: followZoom };
     }
+
+    applyCamera(cam, target, nowMs);
 
     const W = TILE_SIZE * Math.pow(2, cam.zoom);
     const cx = cw / 2;
@@ -420,8 +487,7 @@
       totalKm,
       doneKm,
       remKm: Math.max(0, Math.round((totalKm - doneKm) * 10) / 10),
-      altM: vt === "flight" ? (p < 0.08 ? Math.round((p / 0.08) * 10600) : p > 0.9 ? Math.round(((1 - p) / 0.1) * 10600) : 10600) : 0,
-      speedKmh: Math.round(activeTrip.cruise_speed_kmh || 100),
+      ...cruiseReadouts(vt, p, activeTrip.cruise_speed_kmh || 100),
       nextStop,
       zoom: Math.round(cam.zoom * 10) / 10,
       scaleLabel: scaleInfo.label,

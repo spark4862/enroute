@@ -67,20 +67,38 @@
       background: var(--surface-sub);
       border: 1px solid var(--border);
     }
-    .one-sec-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+    .one-sec-head { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
     .breath-ring {
-      width: 28px;
-      height: 28px;
+      --breath-duration: 8s;
+      width: 76px;
+      height: 76px;
       border-radius: 50%;
       border: 3px solid var(--accent);
-      animation: pulseRing 2.6s ease-in-out infinite;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.22), transparent 70%);
+      animation: breathCycle var(--breath-duration) ease-in-out infinite;
       flex-shrink: 0;
     }
     .breath-ring.ready { animation: none; background: rgba(52, 211, 153, 0.25); border-color: #34d399; }
-    @keyframes pulseRing {
-      0%, 100% { transform: scale(0.85); opacity: 0.65; }
-      50% { transform: scale(1.15); opacity: 1; }
+    /* 吸气 35% → 屏息 15% → 呼气 50%，总时长与倒计时一致 */
+    @keyframes breathCycle {
+      0% { transform: scale(0.6); opacity: 0.55; }
+      35% { transform: scale(1.12); opacity: 1; }
+      50% { transform: scale(1.12); opacity: 1; }
+      100% { transform: scale(0.6); opacity: 0.55; }
     }
+    .decision {
+      display: none;
+      margin: 0 0 18px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--surface-sub);
+      border: 1px solid var(--border);
+    }
+    .decision-grid { display: flex; gap: 18px; flex-wrap: wrap; }
+    .decision-item { display: flex; flex-direction: column; gap: 2px; }
+    .decision-item .k { font-size: 12px; color: var(--muted); }
+    .decision-item .v { font-size: 17px; font-weight: 600; }
+    .decision-note { margin-top: 10px; font-size: 13px; color: var(--muted); }
     input[type="text"] {
       width: 100%;
       box-sizing: border-box;
@@ -100,6 +118,16 @@
     <div class="badge" id="modeBadge">模式锁定拦截</div>
     <h1>暂不可访问 <span class="domain" id="domainLabel">该页面</span></h1>
     <p id="reasonText">当前未获得该网页的访问许可，请先返回人生工作台查看或调整模式。</p>
+
+    <div class="decision" id="decisionPanel">
+      <div class="decision-grid">
+        <div class="decision-item"><span class="k">今日专注</span><span class="v" id="decFocus">—</span></div>
+        <div class="decision-item"><span class="k">娱乐余额</span><span class="v" id="decPlay">—</span></div>
+        <div class="decision-item"><span class="k">连续娱乐</span><span class="v" id="decCont">—</span></div>
+      </div>
+      <div class="decision-note" id="decNote"></div>
+    </div>
+
     <div class="actions">
       <button class="primary" id="closeBtn">关闭当前标签页</button>
       <button class="secondary" id="whitelistBtn" style="display:none;">这是工作页，加入当前专注白名单</button>

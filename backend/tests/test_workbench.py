@@ -208,6 +208,12 @@ class TestWorkbenchEngine(unittest.TestCase):
         self.assertEqual(stats1["by_vehicle"]["hsr"]["total_seconds"], 1800)
         self.assertEqual(stats1["by_vehicle"]["flight"]["trips"], 0)
 
+        # 抵达信息随专注完成弹窗一起下发，供前端做抵达仪式
+        popup = self.engine.get_policy()["popup"]
+        self.assertEqual(popup["kind"], "focus_completed")
+        self.assertEqual(popup["extra"]["trip"]["vehicle_type"], "hsr")
+        self.assertEqual(popup["extra"]["trip"]["total_km"], 117.0)
+
         # 3) 高速自由巡航：提前中断不计里程；完整跑完计入高速里程
         ok3, _ = self.engine.start_focus(
             "coding", "高速巡航中断", 30,
@@ -361,12 +367,48 @@ class TestWorkbenchEngine(unittest.TestCase):
 
 
 class TestWorkbenchHTTPAPI(unittest.TestCase):
+    def test_api_requires_shared_secret(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            srv = WorkbenchServer(host="127.0.0.1", port=0, db_path=root / "wb.db", config_path=root / "cfg.json")
+            srv.start_background()
+            base = f"http://127.0.0.1:{srv.port}"
+            try:
+                bare = urllib.request.build_opener()
+                with self.assertRaises(urllib.error.HTTPError) as no_secret:
+                    bare.open(f"{base}/api/health")
+                self.assertEqual(no_secret.exception.code, 401)
+                no_secret.exception.close()
+
+                wrong = urllib.request.build_opener()
+                wrong.addheaders = [("X-Workbench-Secret", "not-the-real-secret")]
+                with self.assertRaises(urllib.error.HTTPError) as bad_secret:
+                    wrong.open(f"{base}/api/status")
+                self.assertEqual(bad_secret.exception.code, 401)
+                bad_secret.exception.close()
+
+                good = urllib.request.build_opener()
+                good.addheaders = [("X-Workbench-Secret", srv.secret)]
+                with good.open(f"{base}/api/health") as r:
+                    self.assertEqual(r.status, 200)
+
+                # 页面由后端注入密钥，前端无需额外配置即可通过校验
+                with good.open(f"{base}/") as r:
+                    html = r.read().decode("utf-8")
+                self.assertIn("window.LW_SECRET", html)
+                self.assertIn(srv.secret, html)
+            finally:
+                srv.stop()
+
     def test_http_endpoints(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             srv = WorkbenchServer(host="127.0.0.1", port=0, db_path=root / "wb.db", config_path=root / "cfg.json")
             srv.start_background()
             base = f"http://127.0.0.1:{srv.port}"
+            opener = urllib.request.build_opener()
+            opener.addheaders = [("X-Workbench-Secret", srv.secret)]
+            urllib.request.install_opener(opener)
             try:
                 with urllib.request.urlopen(f"{base}/api/health") as r:
                     self.assertEqual(r.status, 200)

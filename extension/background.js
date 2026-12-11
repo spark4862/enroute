@@ -1,29 +1,63 @@
 importScripts("policy.js");
 
-const API_BASE = "http://127.0.0.1:18421";
 const { evaluateLocally } = self.LWPolicy;
+const DEFAULT_PORT = 18421;
 
 let cachedPolicy = null;
 let lastPolicyAt = 0;
+let config = null;
 
-function postTelemetry(payload) {
-  return fetch(`${API_BASE}/api/telemetry`, {
+// 端口与共享密钥由选项页配对后写入 storage，未配对时扩展不做任何拦截
+async function getConfig() {
+  if (config) return config;
+  const stored = await chrome.storage.local.get(["lwPort", "lwSecret"]);
+  const secret = (stored.lwSecret || "").trim();
+  if (!secret) {
+    config = null;
+    return null;
+  }
+  config = { port: Number(stored.lwPort) || DEFAULT_PORT, secret };
+  return config;
+}
+
+chrome.storage.onChanged.addListener(() => {
+  config = null;
+  cachedPolicy = null;
+});
+
+function apiUrl(cfg, path) {
+  return `http://127.0.0.1:${cfg.port}${path}`;
+}
+
+function authHeaders(cfg) {
+  return { "Content-Type": "application/json", "X-Workbench-Secret": cfg.secret };
+}
+
+async function postTelemetry(payload) {
+  const cfg = await getConfig();
+  if (!cfg) return;
+  return fetch(apiUrl(cfg, "/api/telemetry"), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders(cfg),
     body: JSON.stringify({ source: "extension", ...payload }),
   }).catch(() => {});
 }
 
 async function fetchPolicy(force = false) {
+  const cfg = await getConfig();
+  if (!cfg) return null;
   const now = Date.now();
   if (!force && cachedPolicy && now - lastPolicyAt < 1800) {
     return cachedPolicy;
   }
   try {
-    const res = await fetch(`${API_BASE}/api/policy`, { cache: "no-store" });
+    const res = await fetch(apiUrl(cfg, "/api/policy"), { cache: "no-store", headers: authHeaders(cfg) });
     if (res.ok) {
       cachedPolicy = await res.json();
       lastPolicyAt = Date.now();
+    } else {
+      // 401 等情况说明对端不是可信的工作台，直接离线而不是沿用旧策略
+      cachedPolicy = null;
     }
   } catch {
     // 后端未启动时不强制阻断浏览（工作台本身可关闭）
