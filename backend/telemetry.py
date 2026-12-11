@@ -7,6 +7,9 @@ from typing import Any
 
 from storage import Database
 
+# MV3 Service Worker 会休眠，扩展心跳改由 content script（10s）与 alarms（1min）共同维持
+EXTENSION_HEARTBEAT_TIMEOUT_SEC = 180.0
+
 
 class TelemetryTracker:
     """聚合并缓冲高频毫秒级心跳，定期批量落库以消除 SQLite WAL 写放大。"""
@@ -26,7 +29,7 @@ class TelemetryTracker:
         self.last_extension_heartbeat = ts
 
     def is_extension_connected(self, ts: float) -> bool:
-        return (ts - self.last_extension_heartbeat) <= 15.0
+        return (ts - self.last_extension_heartbeat) <= EXTENSION_HEARTBEAT_TIMEOUT_SEC
 
     def active_block_notice(self, ts: float) -> dict[str, Any] | None:
         if self.last_block_notice and ts - self.last_block_notice["ts"] <= 12:

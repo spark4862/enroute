@@ -1,98 +1,17 @@
+importScripts("policy.js");
+
 const API_BASE = "http://127.0.0.1:18421";
+const { evaluateLocally } = self.LWPolicy;
 
 let cachedPolicy = null;
 let lastPolicyAt = 0;
 
-function extractDomain(rawUrl) {
-  if (!rawUrl || (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://"))) {
-    return "";
-  }
-  try {
-    const u = new URL(rawUrl);
-    let host = (u.hostname || "").toLowerCase();
-    if (host.startsWith("www.") && host.length > 4) {
-      host = host.slice(4);
-    }
-    return host;
-  } catch {
-    return "";
-  }
-}
-
-function domainMatches(domain, patterns) {
-  if (!domain || !Array.isArray(patterns)) return false;
-  for (const p of patterns) {
-    const clean = extractDomain(p.includes("://") ? p : `https://${p}`);
-    if (!clean) continue;
-    if (domain === clean || domain.endsWith("." + clean)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function evaluateLocally(rawUrl, policy) {
-  if (!rawUrl || !policy) return { allowed: true, reason: "no_policy" };
-  if (
-    rawUrl.startsWith("chrome-extension://") ||
-    rawUrl.startsWith("extension://") ||
-    rawUrl.startsWith("chrome://") ||
-    rawUrl.startsWith("edge://") ||
-    rawUrl.startsWith("about:")
-  ) {
-    return { allowed: true, reason: "internal" };
-  }
-  const domain = extractDomain(rawUrl);
-  if ((domain === "127.0.0.1" || domain === "localhost") && rawUrl.includes(":18421")) {
-    return { allowed: true, reason: "workbench_ui" };
-  }
-  if (policy.emergency_pass_active) {
-    return { allowed: true, domain, reason: "emergency_pass" };
-  }
-
-  const mode = policy.mode;
-  if (mode === "standby" || mode === "rest" || mode === "idle") {
-    return {
-      allowed: false,
-      domain,
-      reason: "当前处于休息锁定状态，请先在工作台开启专注或娱乐",
-    };
-  }
-
-  if (mode === "focus") {
-    if (domain && domainMatches(domain, policy.global_blacklist_domains)) {
-      return { allowed: false, domain, reason: "命中全局娱乐黑名单域名" };
-    }
-    const preset = policy.preset;
-    if (!preset || preset.allow_browsers === false) {
-      return { allowed: false, domain, reason: "当前专注预设禁止浏览网页" };
-    }
-    if (domain && domainMatches(domain, preset.blocked_domains)) {
-      return { allowed: false, domain, reason: `被预设「${preset.name}」黑名单拦截` };
-    }
-    const webRule = preset.web_rule_type || preset.rule_type || "whitelist";
-    if (webRule === "whitelist") {
-      if (domain && domainMatches(domain, preset.allowed_domains)) {
-        return { allowed: true, domain, reason: "whitelist_pass" };
-      }
-      return {
-        allowed: false,
-        domain,
-        reason: `域名「${domain || rawUrl}」不在预设「${preset.name}」白名单中`,
-      };
-    }
-    return { allowed: true, domain, reason: "blacklist_pass" };
-  }
-
-  if (mode === "play") {
-    const preset = policy.preset;
-    if (preset && domain && domainMatches(domain, preset.blocked_domains)) {
-      return { allowed: false, domain, reason: "被娱乐预设禁止访问" };
-    }
-    return { allowed: true, domain, reason: "play_mode" };
-  }
-
-  return { allowed: false, domain, reason: "locked" };
+function postTelemetry(payload) {
+  return fetch(`${API_BASE}/api/telemetry`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ source: "extension", ...payload }),
+  }).catch(() => {});
 }
 
 async function fetchPolicy(force = false) {
@@ -113,19 +32,15 @@ async function fetchPolicy(force = false) {
   return cachedPolicy;
 }
 
-async function checkAndEnforceTab(tabId, url) {
+// seconds > 0 时顺带上报该网页的可见停留时长（由 content script 触发）
+async function checkAndEnforceTab(tabId, url, seconds = 0) {
   if (!url || tabId === undefined || tabId === null) return;
   const policy = await fetchPolicy(true);
   if (!policy) return;
 
   const verdict = evaluateLocally(url, policy);
   if (!verdict.allowed) {
-    // 记录拦截事件
-    fetch(`${API_BASE}/api/telemetry`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, seconds: 0, blocked: true, source: "extension" }),
-    }).catch(() => {});
+    postTelemetry({ url, seconds: 0, blocked: true });
 
     const blockedPage =
       chrome.runtime.getURL("blocked.html") +
@@ -134,9 +49,13 @@ async function checkAndEnforceTab(tabId, url) {
       `&reason=${encodeURIComponent(verdict.reason || "")}` +
       `&mode=${encodeURIComponent(policy.mode || "")}`;
     chrome.tabs.update(tabId, { url: blockedPage }).catch(() => {});
+    return;
   }
+
+  if (seconds > 0) postTelemetry({ url, seconds, blocked: false });
 }
 
+// 兜底巡检：覆盖 content script 无法运行的页面（chrome://、PDF 等），只做拦截不上报时长
 async function tickActiveTab() {
   const policy = await fetchPolicy(true);
   if (!policy) return;
@@ -144,24 +63,10 @@ async function tickActiveTab() {
   try {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     if (!tab || !tab.url) {
-      fetch(`${API_BASE}/api/telemetry`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source: "extension", seconds: 0 }),
-      }).catch(() => {});
+      postTelemetry({ seconds: 0 });
       return;
     }
-
-    const verdict = evaluateLocally(tab.url, policy);
-    if (!verdict.allowed) {
-      await checkAndEnforceTab(tab.id, tab.url);
-    } else {
-      fetch(`${API_BASE}/api/telemetry`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: tab.url, seconds: 2, blocked: false, source: "extension" }),
-      }).catch(() => {});
-    }
+    await checkAndEnforceTab(tab.id, tab.url, 0);
   } catch {
     // ignore
   }
@@ -190,12 +95,20 @@ chrome.tabs.onActivated.addListener(async ({ tabId }) => {
   }
 });
 
-chrome.alarms.create("workbench_sync", { periodInMinutes: 0.5 });
+// content script 在页面可见且聚焦时每 10 秒上报一次，Service Worker 休眠期间也能保持心跳与拦截
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (!msg || msg.type !== "lw_heartbeat") return;
+  const tabId = sender.tab?.id;
+  if (tabId === undefined) return;
+  checkAndEnforceTab(tabId, msg.url, Number(msg.seconds) || 0);
+});
+
+chrome.alarms.create("workbench_sync", { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "workbench_sync") {
+    postTelemetry({ seconds: 0 });
     tickActiveTab();
   }
 });
 
-setInterval(tickActiveTab, 2000);
 tickActiveTab();

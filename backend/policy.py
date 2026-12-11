@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 SELF_APP_NAMES = {"lifeworkbench", "life workbench"}
-INTERNAL_BROWSER_PREFIXES = ("chrome-extension://", "edge://", "about:", "chrome://")
+INTERNAL_BROWSER_PREFIXES = ("chrome-extension://", "extension://", "edge://", "about:", "chrome://")
 
 
 def extract_domain(url_or_domain: str) -> str:

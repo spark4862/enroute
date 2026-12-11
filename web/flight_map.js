@@ -19,7 +19,14 @@
     lastTripKey: "",
   };
 
-  window.setMapTileCallback = (cb) => T.setTileLoadedCallback(cb);
+  // 瓦片异步到货时递增，用于让静态底图缓存失效并重绘
+  let tileEpoch = 0;
+
+  window.setMapTileCallback = (cb) =>
+    T.setTileLoadedCallback(() => {
+      tileEpoch += 1;
+      cb();
+    });
 
   window.setMapTileStyle = function (style) {
     if (!VALID_STYLES.has(style)) return window.MapCamera.tileStyle;
@@ -57,7 +64,7 @@
     if (cam.mode === "fit") cam.mode = "manual";
     if (cam.mode === "manual") {
       cam.centerU = uCursor - (mx - cx) / wNew;
-      cam.centerV = Math.max(0.05, Math.min(0.95, vCursor - (my - cy) / wNew));
+      cam.centerV = Math.max(0.05, Math.min(0.95, cam.centerV - (my - cy) / wNew));
     }
   };
 
@@ -76,11 +83,40 @@
     return window.MapCamera.useTiles;
   };
 
-  function computeFitCamera(geom, cw, ch, vt) {
+  // --- 几何与相机缓存 ---
+
+  // 行程几何每轮轮询都会重新反序列化，这里按内容指纹复用投影结果与累计长度
+  function geomFingerprint(geom, useGcj) {
+    const n = geom.length;
+    const tag = useGcj ? "gcj" : "wgs";
+    if (!n) return `${tag}|0`;
+    const a = geom[0];
+    const m = geom[n >> 1];
+    const b = geom[n - 1];
+    return `${tag}|${n}|${a[0]},${a[1]}|${m[0]},${m[1]}|${b[0]},${b[1]}`;
+  }
+
+  const trackCache = { raw: null, gcj: null };
+
+  function getTrack(geom, useGcj) {
+    const fp = geomFingerprint(geom, useGcj);
+    const cached = useGcj ? trackCache.gcj : trackCache.raw;
+    if (cached && cached.fp === fp) return cached;
+
+    const pts = geom.map(([lo, la]) => {
+      const [glon, glat] = useGcj ? G.wgs84ToGcj02(lo, la) : [lo, la];
+      return [G.lonToU(glon), G.latToV(glat)];
+    });
+    const track = G.buildPolylineTrack(pts);
+    track.fp = fp;
+    if (useGcj) trackCache.gcj = track;
+    else trackCache.raw = track;
+    return track;
+  }
+
+  function computeFitCameraFromUV(uvPts, cw, ch, vt) {
     let minU = 1, maxU = 0, minV = 1, maxV = 0;
-    for (const [lo, la] of geom) {
-      const u = G.lonToU(lo);
-      const v = G.latToV(la);
+    for (const [u, v] of uvPts) {
       if (u < minU) minU = u;
       if (u > maxU) maxU = u;
       if (v < minV) minV = v;
@@ -100,6 +136,20 @@
     };
   }
 
+  const fitCache = { raw: { key: "", cam: null }, gcj: { key: "", cam: null } };
+
+  function getFitCamera(track, cw, ch, vt, useGcj) {
+    const slot = useGcj ? fitCache.gcj : fitCache.raw;
+    const key = `${track.fp}|${cw}x${ch}|${vt}`;
+    if (slot.key !== key) {
+      slot.key = key;
+      slot.cam = computeFitCameraFromUV(track.pts, cw, ch, vt);
+    }
+    return slot.cam;
+  }
+
+  const projCache = { key: "", pts: null };
+
   function resolveFrameStyle(requestedStyle, geom, cam) {
     const req = VALID_STYLES.has(requestedStyle) ? requestedStyle : "amap_vec";
     const cLon = G.uToLon(cam.centerU);
@@ -115,7 +165,9 @@
     return { frameStyle: req, useGcj: true, isDark: req === "amap_sat" };
   }
 
-  function drawVectorLayers(ctx, uvToScreen, bounds, cw, ch, isDarkMap, frameStyle) {
+  // --- 静态底图层（背景 + 离线路网 + 在线瓦片） ---
+
+  function paintMapBackground(ctx, cw, ch, isDarkMap, frameStyle) {
     const bgGrad = ctx.createLinearGradient(0, 0, cw, ch);
     if (!isDarkMap) {
       bgGrad.addColorStop(0, "#cfe6f8");
@@ -129,7 +181,9 @@
     }
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, cw, ch);
+  }
 
+  function drawVectorPolygons(ctx, uvToScreen, bounds, isDarkMap) {
     const vcache = G.ensureVectorCache();
     function paint(items, fillColor, strokeColor, lineWidth, fill) {
       if (fill) ctx.fillStyle = fillColor;
@@ -208,6 +262,46 @@
     return rendered;
   }
 
+  // 底图只在相机、画布尺寸、底图风格或瓦片到货状态变化时重绘，其余帧直接整图贴回主画布
+  const staticLayer = { canvas: null, key: "", tilesRendered: 0 };
+
+  function drawStaticLayer(ctx, w, h, dpr, cw, ch, cam, styleInfo, bounds, uvToScreen) {
+    const key = [
+      w,
+      h,
+      dpr,
+      cam.centerU,
+      cam.centerV,
+      cam.zoom,
+      styleInfo.frameStyle,
+      cam.useTiles ? 1 : 0,
+      tileEpoch,
+    ].join("|");
+
+    if (staticLayer.key !== key) {
+      if (!staticLayer.canvas) staticLayer.canvas = document.createElement("canvas");
+      const sc = staticLayer.canvas;
+      if (sc.width !== w || sc.height !== h) {
+        sc.width = w;
+        sc.height = h;
+      }
+      const sctx = sc.getContext("2d");
+      sctx.save();
+      sctx.scale(dpr, dpr);
+      paintMapBackground(sctx, cw, ch, styleInfo.isDark, styleInfo.frameStyle);
+      drawVectorPolygons(sctx, uvToScreen, bounds, styleInfo.isDark);
+      staticLayer.tilesRendered = drawTiles(sctx, cam, dpr, styleInfo, bounds, uvToScreen);
+      sctx.restore();
+      staticLayer.key = key;
+    }
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(staticLayer.canvas, 0, 0);
+    ctx.restore();
+    return staticLayer.tilesRendered;
+  }
+
   window.renderTransportMap = function (canvas, trip, progress, hsrNetwork, animTimeMs) {
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
@@ -248,10 +342,11 @@
       cam.mode = "fit";
     }
 
+    const rawTrack = getTrack(geom, false);
     if (cam.mode === "fit") {
-      Object.assign(cam, computeFitCamera(geom, cw, ch, vt));
+      Object.assign(cam, getFitCamera(rawTrack, cw, ch, vt, false));
     } else if (cam.mode === "follow") {
-      const uvRaw = G.interpolatePolyline(geom.map(([lo, la]) => [G.lonToU(lo), G.latToV(la)]), p);
+      const uvRaw = G.interpolateTrack(rawTrack, p);
       cam.centerU = uvRaw.pt[0];
       cam.centerV = uvRaw.pt[1] + 52 / (TILE_SIZE * Math.pow(2, cam.zoom));
     }
@@ -260,14 +355,10 @@
     const useGcj = cam.useTiles && styleInfo.useGcj;
     const isDarkMap = styleInfo.isDark;
 
-    const geoToUV = (lon, lat) => {
-      const [glon, glat] = useGcj ? G.wgs84ToGcj02(lon, lat) : [lon, lat];
-      return [G.lonToU(glon), G.latToV(glat)];
-    };
-
-    const uvInterp = G.interpolatePolyline(geom.map(([lo, la]) => geoToUV(lo, la)), p);
+    const track = useGcj ? getTrack(geom, true) : rawTrack;
+    const uvInterp = G.interpolateTrack(track, p);
     if (useGcj && cam.mode === "fit") {
-      Object.assign(cam, computeFitCamera(geom.map(([lo, la]) => G.wgs84ToGcj02(lo, la)), cw, ch, vt));
+      Object.assign(cam, getFitCamera(track, cw, ch, vt, true));
     } else if (useGcj && cam.mode === "follow") {
       cam.centerU = uvInterp.pt[0];
       cam.centerV = uvInterp.pt[1] + 52 / (TILE_SIZE * Math.pow(2, cam.zoom));
@@ -277,15 +368,24 @@
     const cx = cw / 2;
     const cy = ch / 2;
     const uvToScreen = (u, v) => [cx + (u - cam.centerU) * W, cy + (v - cam.centerV) * W];
-    const project = (lon, lat) => uvToScreen(...geoToUV(lon, lat));
+    const project = (lon, lat) => {
+      const [glon, glat] = useGcj ? G.wgs84ToGcj02(lon, lat) : [lon, lat];
+      return uvToScreen(G.lonToU(glon), G.latToV(glat));
+    };
     const bounds = { minU: cam.centerU - cx / W - 0.02, maxU: cam.centerU + cx / W + 0.02, minV: cam.centerV - cy / W - 0.02, maxV: cam.centerV + cy / W + 0.02 };
 
     const ctx = canvas.getContext("2d");
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    drawVectorLayers(ctx, uvToScreen, bounds, cw, ch, isDarkMap, styleInfo.frameStyle);
-    const tilesRendered = drawTiles(ctx, cam, dpr, styleInfo, bounds, uvToScreen);
+    const tilesRendered = drawStaticLayer(ctx, w, h, dpr, cw, ch, cam, styleInfo, bounds, uvToScreen);
+
+    const projKey = `${track.fp}|${cam.centerU}|${cam.centerV}|${cam.zoom}|${cw}x${ch}`;
+    if (projCache.key !== projKey) {
+      projCache.key = projKey;
+      projCache.pts = track.pts.map(([u, v]) => [cx + (u - cam.centerU) * W, cy + (v - cam.centerV) * W]);
+    }
+
     LW.mapOverlay?.drawRouteAndOverlay(ctx, {
       vt,
       cam,
@@ -294,7 +394,8 @@
       isDarkMap,
       tilesRendered,
       hsrNetwork,
-      geom,
+      projPts: projCache.pts,
+      interp: { pt: uvToScreen(uvInterp.pt[0], uvInterp.pt[1]), angle: uvInterp.angle, segIdx: uvInterp.segIdx },
       waypoints,
       activeTrip,
       p,

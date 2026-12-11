@@ -51,6 +51,7 @@ def build_policy_payload(eng: WorkbenchEngine, ts: float) -> dict[str, Any]:
         "emergency_pass_active": em_active,
         "emergency_pass_remaining_seconds": em_rem,
         "emergency_pass_reason": eng.emergency_pass_reason if em_active else "",
+        "port": int(eng.cfg.get("port", 18421)),
         "browsers": eng.cfg.get("browsers", []),
         "comms_apps": eng.cfg.get("comms_apps", []),
         "global_blacklist_apps": eng.cfg.get("global_blacklist_apps", []),

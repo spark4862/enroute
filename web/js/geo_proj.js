@@ -165,17 +165,23 @@
     ctx.closePath();
   }
 
-  function interpolatePolyline(pts, progress) {
-    if (!pts || pts.length === 0) return { pt: [0, 0], angle: 0, segIdx: 0 };
-    if (pts.length === 1) return { pt: pts[0], angle: 0, segIdx: 0 };
+  function buildPolylineTrack(pts) {
     const lengths = [0];
     let total = 0;
     for (let i = 1; i < pts.length; i++) {
       total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
       lengths.push(total);
     }
-    if (total < 1e-6) return { pt: pts[0], angle: 0, segIdx: 0 };
-    const target = Math.max(0, Math.min(1, progress)) * total;
+    return { pts, lengths, total };
+  }
+
+  function interpolateTrack(track, progress) {
+    const pts = track.pts;
+    if (!pts || pts.length === 0) return { pt: [0, 0], angle: 0, segIdx: 0 };
+    if (pts.length === 1) return { pt: pts[0], angle: 0, segIdx: 0 };
+    const lengths = track.lengths;
+    if (track.total < 1e-6) return { pt: pts[0], angle: 0, segIdx: 0 };
+    const target = Math.max(0, Math.min(1, progress)) * track.total;
     let idx = 0;
     while (idx < lengths.length - 2 && lengths[idx + 1] < target) idx++;
     const segLen = Math.max(1e-6, lengths[idx + 1] - lengths[idx]);
@@ -217,7 +223,8 @@
     wgs84ToGcj02,
     ensureVectorCache,
     roundedRectPath,
-    interpolatePolyline,
+    buildPolylineTrack,
+    interpolateTrack,
     computeScaleInfo,
   };
 })();

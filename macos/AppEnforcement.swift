@@ -49,6 +49,9 @@ extension AppDelegate {
     @objc func onAppActivated(_ note: Notification) {
         guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
         enforceApp(app, fromSwitch: true)
+        if let policy = currentPolicy, applyKeepFrontLevel(policy) {
+            showMainWindow()
+        }
     }
 
     func onTick() {
@@ -165,19 +168,8 @@ extension AppDelegate {
         capsuleView.needsDisplay = true
         updateCapsuleVisibility()
 
-        if policy.keep_workbench_front {
-            mainWindow.level = .floating
-            if let front = NSWorkspace.shared.frontmostApplication,
-               front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
-                let frontName = front.localizedName ?? ""
-                if !appMatches(frontName, rules: policy.comms_apps) {
-                    showMainWindow()
-                }
-            } else {
-                showMainWindow()
-            }
-        } else {
-            mainWindow.level = .normal
+        if applyKeepFrontLevel(policy) {
+            showMainWindow()
         }
 
         let wasFloating = (prevMode == "rest" && (prevRestKind == "cooldown" || prevRestKind == "forced"))
@@ -202,6 +194,21 @@ extension AppDelegate {
         } else {
             capsuleWindow.orderOut(nil)
         }
+    }
+
+    /// 置顶护栏期间：前台是通讯软件时把主窗口降回普通层级，避免工作台盖住聊天窗口；
+    /// 其余情况保持置顶。返回值表示是否需要把工作台窗口拉到前台。
+    @discardableResult
+    func applyKeepFrontLevel(_ policy: PolicyPayload) -> Bool {
+        guard policy.keep_workbench_front else {
+            mainWindow.level = .normal
+            return false
+        }
+        let front = NSWorkspace.shared.frontmostApplication
+        let frontIsSelf = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+        let frontIsComms = !frontIsSelf && appMatches(front?.localizedName ?? "", rules: policy.comms_apps)
+        mainWindow.level = frontIsComms ? .normal : .floating
+        return !frontIsComms
     }
 
     func isAppAllowed(_ appName: String, policy: PolicyPayload) -> (allowed: Bool, forceQuit: Bool) {

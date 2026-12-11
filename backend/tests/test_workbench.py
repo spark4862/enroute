@@ -2,7 +2,9 @@
 """test_workbench.py —— 人生工作台后端核心状态机、额度闭环、黑白名单预设与 HTTP API 验证。"""
 
 import json
+import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
@@ -18,6 +20,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from compaction import checkpoint_wal, get_storage_stats, run_compaction
 from history_service import build_hub_atlas, get_history_overview, get_period_usage, search_history_logs
+from policy import evaluate_url_access
 from server import WorkbenchServer
 from state_machine import WorkbenchEngine
 from storage import Database, load_config
@@ -61,6 +64,64 @@ class TestWorkbenchEngine(unittest.TestCase):
         self.assertFalse(self.engine.evaluate_app("Code")["allowed"])
         self.assertFalse(self.engine.evaluate_app("Google Chrome")["allowed"])
         self.assertFalse(self.engine.evaluate_url("https://github.com/test")["allowed"])
+
+    @unittest.skipUnless(shutil.which("node"), "需要 node 才能比对扩展侧策略判定")
+    def test_extension_policy_matches_backend_policy(self) -> None:
+        """扩展 policy.js 与后端 policy.py 对同一组模式/预设/URL 必须给出相同裁决。
+
+        仅覆盖 ASCII 域名：浏览器 URL 解析会把国际化域名转成 punycode，后端不会，两者在此存在已知差异。
+        """
+        cfg = self.engine.cfg
+        base_policy = self.engine.get_policy()
+        urls = [
+            "",
+            "https://www.bilibili.com/video/BV1",
+            "https://bilibili.com",
+            "https://m.bilibili.com/x",
+            "https://github.com/a/b",
+            "https://docs.github.com/en",
+            "https://news.ycombinator.com/",
+            "https://feishu.cn/docs",
+            "https://example.com:8443/path?q=1",
+            "https://user:pw@example.com/x",
+            "HTTPS://WWW.Example.COM/Path",
+            "bilibili.com",
+            "not a url",
+            f"http://127.0.0.1:{cfg.get('port', 18421)}/index.html",
+            "http://localhost:3000/app",
+            "chrome://extensions",
+            "edge://settings",
+            "about:blank",
+            "chrome-extension://abc/blocked.html",
+            "extension://abc/page",
+        ]
+        presets = [None] + list(cfg.get("presets", []))
+        cases = []
+        for mode in ("rest", "standby", "idle", "focus", "play", "unknown"):
+            for preset in presets:
+                for url in urls:
+                    policy = dict(base_policy)
+                    policy.update({"mode": mode, "preset": preset, "emergency_pass_active": False})
+                    cases.append({"url": url, "policy": policy})
+
+        proc = subprocess.run(
+            ["node", str(BACKEND_DIR / "tests" / "policy_parity.js")],
+            input=json.dumps(cases),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        actual = json.loads(proc.stdout)
+        self.assertEqual(len(actual), len(cases))
+
+        for case, got in zip(cases, actual):
+            policy = case["policy"]
+            expected = evaluate_url_access(cfg, policy["mode"], policy["preset"], case["url"])
+            preset_id = (policy["preset"] or {}).get("id")
+            with self.subTest(mode=policy["mode"], preset=preset_id, url=case["url"]):
+                self.assertEqual(got["allowed"], bool(expected["allowed"]))
+                self.assertEqual(got["domain"], expected["domain"])
+                self.assertEqual(got["reason"], expected["reason"])
 
     def test_focus_presets_whitelist_vs_blacklist_and_completion(self) -> None:
         task = self.db.create_task("写状态机测试", preset_id="coding", estimated_minutes=25)

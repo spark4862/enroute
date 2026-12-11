@@ -99,7 +99,7 @@
     ctx.restore();
   }
 
-  function drawRouteAndOverlay(ctx, { vt, cam, cw, ch, isDarkMap, tilesRendered, hsrNetwork, geom, waypoints, activeTrip, p, animTimeMs, project }) {
+  function drawRouteAndOverlay(ctx, { vt, cam, cw, ch, isDarkMap, tilesRendered, hsrNetwork, projPts, interp, waypoints, activeTrip, p, animTimeMs, project }) {
     const pal = VEHICLE_PALETTES[vt] || VEHICLE_PALETTES.flight;
 
     if (vt === "hsr" && Array.isArray(hsrNetwork)) {
@@ -115,7 +115,6 @@
       ctx.restore();
     }
 
-    const projPts = geom.map(([lo, la]) => project(lo, la));
     const firstPt = projPts[0];
     const lastPt = projPts[projPts.length - 1];
 
@@ -176,7 +175,6 @@
     }
     ctx.restore();
 
-    const interp = G.interpolatePolyline(projPts, p);
     const curPt = interp.pt;
     if (p > 0.001) {
       ctx.save();
