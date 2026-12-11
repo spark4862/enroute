@@ -1,7 +1,6 @@
 importScripts("policy.js");
 
-const { evaluateLocally } = self.LWPolicy;
-const DEFAULT_PORT = 18421;
+const { evaluateLocally, DEFAULT_PORT } = self.LWPolicy;
 
 let cachedPolicy = null;
 let lastPolicyAt = 0;

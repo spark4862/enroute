@@ -1,6 +1,6 @@
 // options.js —— 扩展配对页：保存工作台端口与共享密钥，并验证连通性
 
-const DEFAULT_PORT = 18421;
+const DEFAULT_PORT = self.LWPolicy.DEFAULT_PORT;
 
 const portEl = document.getElementById("port");
 const secretEl = document.getElementById("secret");

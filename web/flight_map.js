@@ -22,16 +22,25 @@
     lastTripKey: "",
   };
 
-  // 瓦片异步到货时递增，用于让静态底图缓存失效并重绘
+  // 瓦片异步到货时递增，用于让静态底图缓存失效并重绘。
+  // 同一帧内可能连续到货多片瓦片，合并成一次失效，避免每片都触发整层重绘。
   let tileEpoch = 0;
+  let tileEpochPending = false;
 
-  G.setVectorReadyCallback?.(() => {
-    tileEpoch += 1;
-  });
+  function bumpTileEpoch() {
+    if (tileEpochPending) return;
+    tileEpochPending = true;
+    requestAnimationFrame(() => {
+      tileEpochPending = false;
+      tileEpoch += 1;
+    });
+  }
+
+  G.setVectorReadyCallback?.(bumpTileEpoch);
 
   window.setMapTileCallback = (cb) =>
     T.setTileLoadedCallback(() => {
-      tileEpoch += 1;
+      bumpTileEpoch();
       cb();
     });
 
@@ -92,15 +101,16 @@
 
   // --- 几何与相机缓存 ---
 
-  // 行程几何每轮轮询都会重新反序列化，这里按内容指纹复用投影结果与累计长度
+  // 行程几何每轮轮询都会重新反序列化，这里按内容指纹复用投影结果与累计长度。
+  // 指纹覆盖全部坐标（1e-6 度精度，约 0.1 米），避免只采样首尾时中段变化命中旧缓存。
   function geomFingerprint(geom, useGcj) {
-    const n = geom.length;
-    const tag = useGcj ? "gcj" : "wgs";
-    if (!n) return `${tag}|0`;
-    const a = geom[0];
-    const m = geom[n >> 1];
-    const b = geom[n - 1];
-    return `${tag}|${n}|${a[0]},${a[1]}|${m[0]},${m[1]}|${b[0]},${b[1]}`;
+    let h = 2166136261 ^ (useGcj ? 1 : 0);
+    for (let i = 0; i < geom.length; i++) {
+      const pt = geom[i];
+      h = Math.imul(h ^ Math.round(pt[0] * 1e6), 16777619);
+      h = Math.imul(h ^ Math.round(pt[1] * 1e6), 16777619);
+    }
+    return `${useGcj ? "gcj" : "wgs"}|${geom.length}|${h >>> 0}`;
   }
 
   const trackCache = { raw: null, gcj: null };

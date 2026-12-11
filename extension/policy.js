@@ -2,6 +2,7 @@
 // 由 Service Worker 通过 importScripts 加载，同时供 Node 侧一致性测试 require。
 
 (function (root) {
+  const DEFAULT_PORT = 18421;
   const INTERNAL_PREFIXES = ["chrome-extension://", "extension://", "chrome://", "edge://", "about:"];
 
   function extractDomain(rawUrl) {
@@ -43,7 +44,7 @@
     }
 
     const domain = extractDomain(raw);
-    const port = Number(policy.port) || 18421;
+    const port = Number(policy.port) || DEFAULT_PORT;
     if ((domain === "127.0.0.1" || domain === "localhost") && raw.includes(`:${port}`)) {
       return { allowed: true, domain, reason: "self_ui" };
     }
@@ -88,7 +89,7 @@
     return { allowed: false, domain, reason: "locked" };
   }
 
-  const api = { extractDomain, domainMatches, evaluateLocally };
+  const api = { DEFAULT_PORT, extractDomain, domainMatches, evaluateLocally };
   root.LWPolicy = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : self);

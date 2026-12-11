@@ -115,9 +115,9 @@
 </head>
 <body>
   <div class="card">
-    <div class="badge" id="modeBadge">模式锁定拦截</div>
-    <h1>暂不可访问 <span class="domain" id="domainLabel">该页面</span></h1>
-    <p id="reasonText">当前未获得该网页的访问许可，请先返回人生工作台查看或调整模式。</p>
+    <div class="badge" id="badge">模式锁定拦截</div>
+    <h1>暂不可访问 <span class="domain" id="dom">该页面</span></h1>
+    <p id="reason">当前未获得该网页的访问许可，请先返回人生工作台查看或调整模式。</p>
 
     <div class="decision" id="decisionPanel">
       <div class="decision-grid">
@@ -129,8 +129,8 @@
     </div>
 
     <div class="actions">
-      <button class="primary" id="closeBtn">关闭当前标签页</button>
-      <button class="secondary" id="whitelistBtn" style="display:none;">这是工作页，加入当前专注白名单</button>
+      <button class="primary" id="btnCloseTab">关闭当前标签页</button>
+      <button class="secondary" id="wlBtn" style="display:none;">这是工作页，加入当前专注白名单</button>
       <button class="secondary" id="btnOpenEmergency" style="display:none;">🚨 严格锁紧急通行（3 分钟·不扣娱乐）</button>
     </div>
 
@@ -149,8 +149,10 @@
       </form>
     </div>
 
-    <div class="msg" id="feedback"></div>
+    <div class="msg" id="blockedFeedback"></div>
   </div>
+  <script src="policy.js"></script>
+  <script src="blocked_core.js"></script>
   <script src="blocked.js"></script>
 </body>
 </html>

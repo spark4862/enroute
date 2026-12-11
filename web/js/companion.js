@@ -95,154 +95,170 @@
     if (scalePill && info) setText(scalePill, `Z ${info.zoom} · ${info.scaleLabel || "--"}`);
   }
 
-  function renderCompanion(data) {
-    const mode = data.mode;
-    const hud = document.getElementById("companionHud");
-    const flightLayer = document.getElementById("flightScene");
-    const restLayer = document.getElementById("restScene");
-    const badge = document.getElementById("compBadge");
-    const title = document.getElementById("compTitle");
-    const clock = document.getElementById("compClock");
-    const meta = document.getElementById("compMeta");
-    const bar = document.getElementById("compProgressBar");
-    const chips = document.getElementById("compAllowedChips");
-    const actions = document.getElementById("compActions");
+  function collectHudEls() {
+    return {
+      hud: document.getElementById("companionHud"),
+      flightLayer: document.getElementById("flightScene"),
+      restLayer: document.getElementById("restScene"),
+      badge: document.getElementById("compBadge"),
+      title: document.getElementById("compTitle"),
+      clock: document.getElementById("compClock"),
+      meta: document.getElementById("compMeta"),
+      bar: document.getElementById("compProgressBar"),
+      chips: document.getElementById("compAllowedChips"),
+      actions: document.getElementById("compActions"),
+    };
+  }
 
-    flightLayer.classList.add("hidden");
-    restLayer.classList.add("hidden");
+  function renderFocusHud(data, els) {
+    const { flightLayer, badge, title, clock, meta, bar, chips, actions } = els;
+    flightLayer.classList.remove("hidden");
+    renderTransportCanvas(data);
+    const trip = data.active_trip;
+    const pct =
+      trip && trip.total_seconds > 0
+        ? Math.round((trip.elapsed_seconds / trip.total_seconds) * 100)
+        : data.planned_seconds > 0
+        ? Math.round((data.active_seconds / data.planned_seconds) * 100)
+        : 0;
 
-    const isDocked = mode === "focus" || mode === "play";
-    document.getElementById("companionStage")?.classList.toggle("is-docked", isDocked);
-    hud.classList.toggle("docked", isDocked);
-    hud.classList.toggle("centered", !isDocked);
+    const vt = trip?.vehicle_type || data.visual_theme || "flight";
+    setHtml(badge, `${LW.vehicleSvg(vt)}<span>专注中 · ${LW.escapeHtml(data.preset_name)}</span>`);
+    setText(title, data.title);
+    setText(clock, LW.fmtClock(data.remaining_seconds));
+    LW.ambient?.syncWithVehicle(vt);
+    LW.ambient?.autoResumeIfEnabled();
+    const contWorkMin = Math.floor((data.continuous_work_seconds || 0) / 60);
+    const workBreakMin = data.continuous_work_break_minutes || 45;
+    const workTag = workBreakMin > 0 ? ` · 连续工作 ${contWorkMin}/${workBreakMin}m` : "";
+    setText(
+      meta,
+      trip
+        ? `行程进度 ${pct}%（${Math.round(trip.elapsed_seconds / 60)}/${Math.round(trip.total_seconds / 60)} 分钟）${workTag}`
+        : `本轮进度 ${pct}% · 到点自动弹出工作台${workTag}`
+    );
+    setWidth(bar, pct);
 
-    if (mode === "focus") {
-      flightLayer.classList.remove("hidden");
-      renderTransportCanvas(data);
-      const trip = data.active_trip;
-      const pct =
-        trip && trip.total_seconds > 0
-          ? Math.round((trip.elapsed_seconds / trip.total_seconds) * 100)
-          : data.planned_seconds > 0
-          ? Math.round((data.active_seconds / data.planned_seconds) * 100)
-          : 0;
-
-      const vt = trip?.vehicle_type || data.visual_theme || "flight";
-      setHtml(badge, `${LW.vehicleSvg(vt)}<span>专注中 · ${LW.escapeHtml(data.preset_name)}</span>`);
-      setText(title, data.title);
-      setText(clock, LW.fmtClock(data.remaining_seconds));
-      LW.ambient?.syncWithVehicle(vt);
-      LW.ambient?.autoResumeIfEnabled();
-      const contWorkMin = Math.floor((data.continuous_work_seconds || 0) / 60);
-      const workBreakMin = data.continuous_work_break_minutes || 45;
-      const workTag = workBreakMin > 0 ? ` · 连续工作 ${contWorkMin}/${workBreakMin}m` : "";
-      setText(
-        meta,
-        trip
-          ? `行程进度 ${pct}%（${Math.round(trip.elapsed_seconds / 60)}/${Math.round(trip.total_seconds / 60)} 分钟）${workTag}`
-          : `本轮进度 ${pct}% · 到点自动弹出工作台${workTag}`
-      );
-      setWidth(bar, pct);
-
-      const preset = data.presets.find((p) => p.id === data.preset_id);
-      const apps = preset ? (LW.rules.getAppRuleType(preset) === "whitelist" ? preset.allowed_apps : ["除黑名单外全部"]) : [];
-      setHtml(chips, apps.slice(0, 8).map((a) => `<span class="chip">${LW.escapeHtml(a)}</span>`).join(""));
-      setHtml(
-        actions,
-        data.strict_mode
-          ? `
+    const preset = data.presets.find((p) => p.id === data.preset_id);
+    const apps = preset ? (LW.rules.getAppRuleType(preset) === "whitelist" ? preset.allowed_apps : ["除黑名单外全部"]) : [];
+    setHtml(chips, apps.slice(0, 8).map((a) => `<span class="chip">${LW.escapeHtml(a)}</span>`).join(""));
+    setHtml(
+      actions,
+      data.strict_mode
+        ? `
           <button type="button" class="btn secondary small" data-comp-action="work_idle">暂歇 (Idle)</button>
           <button type="button" class="btn ghost small" data-comp-action="emergency_pass">紧急通行</button>
         `
-          : `
+        : `
           <button type="button" class="btn secondary small" data-comp-action="work_idle">暂歇 (Idle)</button>
           <button type="button" class="btn primary small" data-comp-action="free_rest">结束本轮</button>
           <button type="button" class="btn ghost small" data-comp-action="forced_rest">强制休息</button>
         `
-      );
-    } else if (mode === "play") {
-      flightLayer.classList.remove("hidden");
-      renderTransportCanvas(data);
-      LW.ambient?.syncWithVehicle("rain");
-      const q = data.play_quota;
-      setText(badge, "娱乐模式");
-      setText(title, data.title || "娱乐放松");
-      setText(clock, LW.fmtClock(data.remaining_seconds));
-      setText(meta, `连续娱乐累计 ${LW.fmtMinutes(q.continuous_used_seconds)} / ${LW.fmtMinutes(q.max_continuous_seconds)}，满上限才强制冷却（娱乐期间不进入 Idle）`);
-      setWidth(bar, Math.round(getSmoothTripProgress(data) * 100));
-      setHtml(chips, `<span class="chip warn">正在统计娱乐网站耗时</span>`);
-      setHtml(
-        actions,
-        `
+    );
+  }
+
+  function renderPlayHud(data, els) {
+    const { flightLayer, badge, title, clock, meta, bar, chips, actions } = els;
+    flightLayer.classList.remove("hidden");
+    renderTransportCanvas(data);
+    LW.ambient?.syncWithVehicle("rain");
+    const q = data.play_quota;
+    setText(badge, "娱乐模式");
+    setText(title, data.title || "娱乐放松");
+    setText(clock, LW.fmtClock(data.remaining_seconds));
+    setText(meta, `连续娱乐累计 ${LW.fmtMinutes(q.continuous_used_seconds)} / ${LW.fmtMinutes(q.max_continuous_seconds)}，满上限才强制冷却（娱乐期间不进入 Idle）`);
+    setWidth(bar, Math.round(getSmoothTripProgress(data) * 100));
+    setHtml(chips, `<span class="chip warn">正在统计娱乐网站耗时</span>`);
+    setHtml(
+      actions,
+      `
         <button type="button" class="btn secondary small" data-comp-action="free_rest">结束娱乐并自由休息</button>
         <button type="button" class="btn primary small" data-comp-action="forced_rest">强制休息（置顶）</button>
       `
-      );
-    } else {
-      restLayer.classList.remove("hidden");
-      const q = data.play_quota;
-      const rk = data.rest_kind || "free";
-      const orbTitle = document.getElementById("restOrbTitle");
-      const subText = document.getElementById("restSubText");
-      setText(
-        orbTitle,
-        rk === "idle" ? "离座休息 (Idle)" : rk === "cooldown" ? "冷却休息置顶" : rk === "forced" ? "强制休息置顶" : "自由休息中"
-      );
-      setText(subText, rk === "idle" ? "回来后可恢复原任务" : rk === "free" ? "后台拦截 · 不置顶" : "置顶中 · 仅通讯软件可用");
-      setHtml(chips, (data.config.comms_apps || []).map((a) => `<span class="chip">${LW.escapeHtml(a)}</span>`).join(""));
+    );
+  }
 
-      if (rk === "idle") {
-        setText(badge, "休息 · 离座 (Idle)");
-        setText(title, "已进入离座休息 (Idle)");
-        setText(clock, LW.fmtClock(data.active_seconds));
-        setText(
-          meta,
-          q.play_locked
-            ? `离开期间已暂停原计时并计入休息·Idle（同步计入冷却：还剩 ${LW.fmtClock(q.cooldown_remaining_seconds)} 或单次离座满 ${LW.fmtMinutes(q.rest_cooldown_seconds)} 解锁）`
-            : "离开期间已暂停原计时并计入休息·Idle"
-        );
-        const pct = q.play_locked && q.rest_cooldown_seconds > 0
-          ? Math.min(100, ((q.cooldown_elapsed_seconds ?? data.active_seconds) / q.rest_cooldown_seconds) * 100)
-          : 0;
-        setWidth(bar, pct);
-        const canResumeFocus = data.paused_before_idle?.mode === "focus";
-        setHtml(
-          actions,
-          canResumeFocus
-            ? `<button type="button" class="btn primary" data-comp-action="resume_idle">恢复原专注</button>
+  function renderRestHud(data, els) {
+    const { restLayer, badge, title, clock, meta, bar, chips, actions } = els;
+    restLayer.classList.remove("hidden");
+    const q = data.play_quota;
+    const rk = data.rest_kind || "free";
+    const orbTitle = document.getElementById("restOrbTitle");
+    const subText = document.getElementById("restSubText");
+    setText(
+      orbTitle,
+      rk === "idle" ? "离座休息 (Idle)" : rk === "cooldown" ? "冷却休息置顶" : rk === "forced" ? "强制休息置顶" : "自由休息中"
+    );
+    setText(subText, rk === "idle" ? "回来后可恢复原任务" : rk === "free" ? "后台拦截 · 不置顶" : "置顶中 · 仅通讯软件可用");
+    setHtml(chips, (data.config.comms_apps || []).map((a) => `<span class="chip">${LW.escapeHtml(a)}</span>`).join(""));
+
+    if (rk === "idle") {
+      setText(badge, "休息 · 离座 (Idle)");
+      setText(title, "已进入离座休息 (Idle)");
+      setText(clock, LW.fmtClock(data.active_seconds));
+      setText(
+        meta,
+        q.play_locked
+          ? `离开期间已暂停原计时并计入休息·Idle（同步计入冷却：还剩 ${LW.fmtClock(q.cooldown_remaining_seconds)} 或单次离座满 ${LW.fmtMinutes(q.rest_cooldown_seconds)} 解锁）`
+          : "离开期间已暂停原计时并计入休息·Idle"
+      );
+      const pct = q.play_locked && q.rest_cooldown_seconds > 0
+        ? Math.min(100, ((q.cooldown_elapsed_seconds ?? data.active_seconds) / q.rest_cooldown_seconds) * 100)
+        : 0;
+      setWidth(bar, pct);
+      const canResumeFocus = data.paused_before_idle?.mode === "focus";
+      setHtml(
+        actions,
+        canResumeFocus
+          ? `<button type="button" class="btn primary" data-comp-action="resume_idle">恢复原专注</button>
              <button type="button" class="btn secondary" data-comp-action="drop_idle">留在自由休息</button>`
-            : `<button type="button" class="btn primary" data-comp-action="drop_idle">回到自由休息驾驶舱</button>`
-        );
-      } else if (rk === "cooldown") {
-        setText(badge, "冷却休息（置顶）");
-        setText(title, "连续娱乐冷却中 · 工作台已置顶");
-        setText(clock, LW.fmtClock(q.cooldown_remaining_seconds));
-        setText(meta, `仅可用通讯软件，满 ${LW.fmtMinutes(q.rest_cooldown_seconds)} 后自动退回自由休息并解锁娱乐（中途进 Idle 会保留冷却进度）`);
-        const elapsedCd = q.cooldown_elapsed_seconds ?? data.active_seconds;
-        const pct = q.rest_cooldown_seconds > 0 ? Math.min(100, (elapsedCd / q.rest_cooldown_seconds) * 100) : 0;
-        setWidth(bar, pct);
-        const emBtn = data.strict_mode ? `<button type="button" class="btn ghost" data-comp-action="emergency_pass">紧急通行</button>` : "";
-        setHtml(actions, `<button type="button" class="btn primary" data-comp-action="go_dashboard">前往驾驶舱开启专注</button>${emBtn}`);
-      } else if (rk === "forced") {
-        setText(badge, "强制休息（置顶）");
-        setText(title, "主动休息置顶中");
-        setText(clock, LW.fmtClock(data.active_seconds));
-        setText(meta, "仅可用通讯软件，点击下方可取消置顶并回到驾驶舱");
-        setWidth(bar, 0);
-        setHtml(actions, `<button type="button" class="btn primary" data-comp-action="free_rest">取消置顶（回驾驶舱）</button>`);
-      } else {
-        setText(badge, "自由休息中");
-        setText(title, "自由休息中（未分配任务）");
-        setText(clock, LW.fmtClock(data.active_seconds));
-        setText(meta, "后台照常拦截非通讯软件，随时可回驾驶舱申请专注或娱乐");
-        setWidth(bar, 0);
-        setHtml(actions, `<button type="button" class="btn primary" data-comp-action="go_dashboard">进入驾驶舱申请专注 / 娱乐</button>`);
-      }
+          : `<button type="button" class="btn primary" data-comp-action="drop_idle">回到自由休息驾驶舱</button>`
+      );
+    } else if (rk === "cooldown") {
+      setText(badge, "冷却休息（置顶）");
+      setText(title, "连续娱乐冷却中 · 工作台已置顶");
+      setText(clock, LW.fmtClock(q.cooldown_remaining_seconds));
+      setText(meta, `仅可用通讯软件，满 ${LW.fmtMinutes(q.rest_cooldown_seconds)} 后自动退回自由休息并解锁娱乐（中途进 Idle 会保留冷却进度）`);
+      const elapsedCd = q.cooldown_elapsed_seconds ?? data.active_seconds;
+      const pct = q.rest_cooldown_seconds > 0 ? Math.min(100, (elapsedCd / q.rest_cooldown_seconds) * 100) : 0;
+      setWidth(bar, pct);
+      const emBtn = data.strict_mode ? `<button type="button" class="btn ghost" data-comp-action="emergency_pass">紧急通行</button>` : "";
+      setHtml(actions, `<button type="button" class="btn primary" data-comp-action="go_dashboard">前往驾驶舱开启专注</button>${emBtn}`);
+    } else if (rk === "forced") {
+      setText(badge, "强制休息（置顶）");
+      setText(title, "主动休息置顶中");
+      setText(clock, LW.fmtClock(data.active_seconds));
+      setText(meta, "仅可用通讯软件，点击下方可取消置顶并回到驾驶舱");
+      setWidth(bar, 0);
+      setHtml(actions, `<button type="button" class="btn primary" data-comp-action="free_rest">取消置顶（回驾驶舱）</button>`);
+    } else {
+      setText(badge, "自由休息中");
+      setText(title, "自由休息中（未分配任务）");
+      setText(clock, LW.fmtClock(data.active_seconds));
+      setText(meta, "后台照常拦截非通讯软件，随时可回驾驶舱申请专注或娱乐");
+      setWidth(bar, 0);
+      setHtml(actions, `<button type="button" class="btn primary" data-comp-action="go_dashboard">进入驾驶舱申请专注 / 娱乐</button>`);
     }
+  }
+
+  function renderCompanion(data) {
+    const mode = data.mode;
+    const els = collectHudEls();
+    const isDocked = mode === "focus" || mode === "play";
+
+    els.flightLayer.classList.add("hidden");
+    els.restLayer.classList.add("hidden");
+    document.getElementById("companionStage")?.classList.toggle("is-docked", isDocked);
+    els.hud.classList.toggle("docked", isDocked);
+    els.hud.classList.toggle("centered", !isDocked);
+
+    if (mode === "focus") renderFocusHud(data, els);
+    else if (mode === "play") renderPlayHud(data, els);
+    else renderRestHud(data, els);
 
     if (isDocked) {
-      ensureHudObserver(hud);
-      requestAnimationFrame(() => updateHudClearance(hud));
+      ensureHudObserver(els.hud);
+      requestAnimationFrame(() => updateHudClearance(els.hud));
     }
   }
 
