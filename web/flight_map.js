@@ -22,10 +22,11 @@
     lastTripKey: "",
   };
 
-  // 瓦片异步到货时递增，用于让静态底图缓存失效并重绘。
-  // 同一帧内可能连续到货多片瓦片，合并成一次失效，避免每片都触发整层重绘。
+  // 瓦片异步到货、离线矢量就绪或瓦片失败回退时递增，用于让静态底图缓存失效并重绘。
+  // 同一帧内可能连续到货多片瓦片，合并成每帧一次失效后再触发回调，避免无效重绘。
   let tileEpoch = 0;
   let tileEpochPending = false;
+  let mapRedrawCb = null;
 
   function bumpTileEpoch() {
     if (tileEpochPending) return;
@@ -33,16 +34,17 @@
     requestAnimationFrame(() => {
       tileEpochPending = false;
       tileEpoch += 1;
+      mapRedrawCb?.();
     });
   }
 
   G.setVectorReadyCallback?.(bumpTileEpoch);
+  T.setTileFailedCallback?.(bumpTileEpoch);
 
-  window.setMapTileCallback = (cb) =>
-    T.setTileLoadedCallback(() => {
-      bumpTileEpoch();
-      cb();
-    });
+  window.setMapTileCallback = (cb) => {
+    mapRedrawCb = cb;
+    T.setTileLoadedCallback(bumpTileEpoch);
+  };
 
   window.setMapTileStyle = function (style) {
     if (!VALID_STYLES.has(style)) return window.MapCamera.tileStyle;
@@ -184,6 +186,14 @@
       camAnim.startedAt = nowMs;
     }
     if (!camAnim.active) {
+      // follow 模式下航行位移在单帧内通常不足 0.01px，加 1px 死区滞回避免 60fps 持续击穿离屏底图与投影缓存
+      if (cam.mode === "follow") {
+        const wPx = TILE_SIZE * Math.pow(2, target.zoom);
+        const movedPx = Math.hypot((target.centerU - cam.centerU) * wPx, (target.centerV - cam.centerV) * wPx);
+        if (movedPx < 1.0 && Math.abs(target.zoom - cam.zoom) < 1e-4) {
+          return;
+        }
+      }
       cam.centerU = target.centerU;
       cam.centerV = target.centerV;
       cam.zoom = target.zoom;
@@ -360,7 +370,10 @@
       sctx.save();
       sctx.scale(dpr, dpr);
       paintMapBackground(sctx, cw, ch, styleInfo.isDark, styleInfo.frameStyle);
-      drawVectorPolygons(sctx, uvToScreen, bounds, styleInfo.isDark);
+      // 仅在关闭在线瓦片、已有矢量缓存或在线瓦片加载失败时才绘制/懒加载 1.8MB 离线矢量底图
+      if (!cam.useTiles || G.hasVectorCache?.() || T.hasTileFailure?.()) {
+        drawVectorPolygons(sctx, uvToScreen, bounds, styleInfo.isDark);
+      }
       staticLayer.tilesRendered = drawTiles(sctx, cam, dpr, styleInfo, bounds, uvToScreen);
       sctx.restore();
       staticLayer.key = key;

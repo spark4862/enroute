@@ -5,6 +5,8 @@
   const TILE_CACHE = new Map();
   const MAX_TILES = 450;
   let onLoadedCb = null;
+  let onFailedCb = null;
+  let anyTileFailed = false;
 
   function buildTileUrl(style, z, x, y) {
     const sAmap = ((x + y) % 4) + 1;
@@ -45,6 +47,10 @@
     };
     img.onerror = () => {
       entry.failed = true;
+      if (!anyTileFailed) {
+        anyTileFailed = true;
+        if (onFailedCb) onFailedCb();
+      }
     };
     img.src = buildTileUrl(style, z, wx, y);
 
@@ -97,8 +103,12 @@
 
   LW.tiles = {
     drawTileWithFallback,
+    hasTileFailure: () => anyTileFailed,
     setTileLoadedCallback(cb) {
       onLoadedCb = cb;
+    },
+    setTileFailedCallback(cb) {
+      onFailedCb = cb;
     },
   };
 })();

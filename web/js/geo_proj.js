@@ -155,7 +155,7 @@
   function loadWorldMapScript() {
     return new Promise((resolve, reject) => {
       const el = document.createElement("script");
-      el.src = "/world_map.js?v=19";
+      el.src = "/world_map.js?v=20";
       el.onload = () => resolve();
       el.onerror = () => reject(new Error("world_map.js 加载失败"));
       document.head.appendChild(el);
@@ -254,6 +254,7 @@
     outOfChinaGcjArea,
     wgs84ToGcj02,
     ensureVectorCache,
+    hasVectorCache: () => Boolean(vectorCache),
     setVectorReadyCallback,
     roundedRectPath,
     buildPolylineTrack,

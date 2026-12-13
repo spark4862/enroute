@@ -256,8 +256,9 @@ class TestWorkbenchEngine(unittest.TestCase):
         self.assertTrue(self.engine.evaluate_app("Steam")["allowed"])
         self.assertTrue(self.engine.evaluate_url("https://www.bilibili.com/video/1")["allowed"])
 
-        # 记录 5 分钟娱乐网站访问统计
-        self.engine.record_telemetry(url="https://www.bilibili.com/video/1", seconds=300, blocked=False, source="extension")
+        # 按常规分段心跳记录 5 分钟娱乐网站访问统计（单次上限 60s）
+        for _ in range(5):
+            self.engine.record_telemetry(url="https://www.bilibili.com/video/1", seconds=60, blocked=False, source="extension")
 
         for _ in range(30):
             self.clock.advance(10)
@@ -364,6 +365,50 @@ class TestWorkbenchEngine(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(self.engine.mode, "focus")
         self.assertAlmostEqual(self.engine.planned_seconds, 1200, delta=15)
+
+    def test_telemetry_clamps_abnormal_seconds_and_blocked_safe_url(self) -> None:
+        self.engine.start_play(10, title="测试异常遥测钳位")
+        # 休眠唤醒/非法值不会把数小时误记进网站或应用耗时
+        self.engine.record_telemetry(url="https://www.bilibili.com/video/2", seconds=3600, blocked=False, source="extension")
+        self.engine.record_telemetry(url="https://www.bilibili.com/video/2", seconds=-25, blocked=False, source="extension")
+        self.engine.record_telemetry(url="https://www.bilibili.com/video/2", seconds=float("nan"), blocked=False, source="extension")
+        self.engine.record_telemetry(url="https://www.bilibili.com/video/2", seconds=float("inf"), blocked=False, source="extension")
+        self.engine.record_telemetry(app_name="Steam", seconds=9999, blocked=False, source="host")
+        self.engine.record_telemetry(app_name="Steam", seconds=-10, blocked=False, source="host")
+
+        dash = self.engine.get_dashboard()
+        bili = next((d for d in dash["entertainment_domains"] if d["domain"] == "bilibili.com"), None)
+        self.assertIsNotNone(bili)
+        self.assertEqual(bili["seconds"], 60.0)
+        steam = next((a for a in dash["app_stats"] if a["app_name"] == "Steam"), None)
+        self.assertIsNotNone(steam)
+        self.assertEqual(steam["seconds"], 60.0)
+
+        # 验证拦截页共享核心仅放行 http/https 跳回，拒绝 javascript:/data:/file: 等协议
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("系统未安装 node，跳过拦截页安全 URL 校验")
+        core_path = BACKEND_DIR.parent / "extension" / "blocked_core.js"
+        script = (
+            "const { safeHttpUrl } = require(process.argv[1]);"
+            "const cases = JSON.parse(process.argv[2]);"
+            "process.stdout.write(JSON.stringify(cases.map(safeHttpUrl)));"
+        )
+        urls = [
+            "https://www.bilibili.com/video/1?t=10",
+            "http://127.0.0.1:3000/page",
+            "javascript:alert(window.LW_SECRET)",
+            "JAVASCRIPT:alert(1)",
+            "data:text/html,<script>alert(1)</script>",
+            "file:///etc/passwd",
+            "//evil.example.com/phish",
+            "",
+        ]
+        proc = subprocess.run([node, "-e", script, str(core_path), json.dumps(urls)], capture_output=True, text=True, check=True)
+        outs = json.loads(proc.stdout)
+        self.assertEqual(outs[0], "https://www.bilibili.com/video/1?t=10")
+        self.assertEqual(outs[1], "http://127.0.0.1:3000/page")
+        self.assertEqual(outs[2:], ["", "", "", "", "", ""])
 
 
 class TestWorkbenchHTTPAPI(unittest.TestCase):
@@ -812,7 +857,7 @@ class TestWorkbenchHTTPAPI(unittest.TestCase):
             # 3) 写入成果打卡并校验周账本与泳道
             sid = dash_short["last_ended_focus"]["session_id"]
             db.update_session_reflection(sid, "完成接口脚手架搭建")
-            ledger = db.get_weekly_ledger()
+            ledger = db.get_weekly_ledger(ref_day=date.fromtimestamp(clock()))
             self.assertTrue(any("接口脚手架" in r["reflection"] for r in ledger["reflections"]))
             sw = db.day_swimlane(dash_short["day"])
             self.assertTrue(any(seg["reflection"] == "完成接口脚手架搭建" for seg in sw))

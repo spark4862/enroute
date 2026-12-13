@@ -2,6 +2,8 @@ importScripts("policy.js");
 
 const { evaluateLocally, DEFAULT_PORT } = self.LWPolicy;
 
+const POLICY_CACHE_MS = 800;
+
 let cachedPolicy = null;
 let lastPolicyAt = 0;
 let config = null;
@@ -22,6 +24,7 @@ async function getConfig() {
 chrome.storage.onChanged.addListener(() => {
   config = null;
   cachedPolicy = null;
+  lastPolicyAt = 0;
 });
 
 function apiUrl(cfg, path) {
@@ -42,12 +45,14 @@ async function postTelemetry(payload) {
   }).catch(() => {});
 }
 
+// 短窗口缓存用于合并同一次导航连续触发的 onBeforeNavigate / onUpdated 请求；
+// 若基于缓存判定为拦截，调用方会先强制拉一次最新策略复核，避免刚加白名单或紧急通行后误弹回拦截页。
 async function fetchPolicy(force = false) {
   const cfg = await getConfig();
-  if (!cfg) return null;
+  if (!cfg) return { policy: null, fromCache: false };
   const now = Date.now();
-  if (!force && cachedPolicy && now - lastPolicyAt < 1800) {
-    return cachedPolicy;
+  if (!force && cachedPolicy && now - lastPolicyAt < POLICY_CACHE_MS) {
+    return { policy: cachedPolicy, fromCache: true };
   }
   try {
     const res = await fetch(apiUrl(cfg, "/api/policy"), { cache: "no-store", headers: authHeaders(cfg) });
@@ -57,21 +62,38 @@ async function fetchPolicy(force = false) {
     } else {
       // 401 等情况说明对端不是可信的工作台，直接离线而不是沿用旧策略
       cachedPolicy = null;
+      lastPolicyAt = 0;
     }
   } catch {
     // 后端未启动时不强制阻断浏览（工作台本身可关闭）
     cachedPolicy = null;
+    lastPolicyAt = 0;
   }
-  return cachedPolicy;
+  return { policy: cachedPolicy, fromCache: false };
 }
 
 // seconds > 0 时顺带上报该网页的可见停留时长（由 content script 触发）
-async function checkAndEnforceTab(tabId, url, seconds = 0) {
+async function checkAndEnforceTab(tabId, url, seconds = 0, options = {}) {
   if (!url || tabId === undefined || tabId === null) return;
-  const policy = await fetchPolicy(true);
+  const { forceRefresh = false, preloadedPolicy = null } = options;
+
+  let policy = preloadedPolicy;
+  let fromCache = false;
+  if (!policy) {
+    const fetched = await fetchPolicy(forceRefresh);
+    policy = fetched.policy;
+    fromCache = fetched.fromCache;
+  }
   if (!policy) return;
 
-  const verdict = evaluateLocally(url, policy);
+  let verdict = evaluateLocally(url, policy);
+  if (!verdict.allowed && fromCache) {
+    const fresh = await fetchPolicy(true);
+    policy = fresh.policy;
+    if (!policy) return;
+    verdict = evaluateLocally(url, policy);
+  }
+
   if (!verdict.allowed) {
     postTelemetry({ url, seconds: 0, blocked: true });
 
@@ -90,7 +112,7 @@ async function checkAndEnforceTab(tabId, url, seconds = 0) {
 
 // 兜底巡检：覆盖 content script 无法运行的页面（chrome://、PDF 等），只做拦截不上报时长
 async function tickActiveTab() {
-  const policy = await fetchPolicy(true);
+  const { policy } = await fetchPolicy(true);
   if (!policy) return;
 
   try {
@@ -99,7 +121,7 @@ async function tickActiveTab() {
       postTelemetry({ seconds: 0 });
       return;
     }
-    await checkAndEnforceTab(tab.id, tab.url, 0);
+    await checkAndEnforceTab(tab.id, tab.url, 0, { preloadedPolicy: policy });
   } catch {
     // ignore
   }
@@ -133,7 +155,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   if (!msg || msg.type !== "lw_heartbeat") return;
   const tabId = sender.tab?.id;
   if (tabId === undefined) return;
-  checkAndEnforceTab(tabId, msg.url, Number(msg.seconds) || 0);
+  checkAndEnforceTab(tabId, msg.url, Number(msg.seconds) || 0, { forceRefresh: true });
 });
 
 chrome.alarms.create("workbench_sync", { periodInMinutes: 1 });

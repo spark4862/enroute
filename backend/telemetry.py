@@ -9,6 +9,8 @@ from storage import Database
 
 # MV3 Service Worker 会休眠，扩展心跳改由 content script（10s）与 alarms（1min）共同维持
 EXTENSION_HEARTBEAT_TIMEOUT_SEC = 180.0
+# 单次遥测上报时长上限，防止休眠唤醒或异常输入将大段离座时间误计入网站/应用耗时
+MAX_TELEMETRY_CHUNK_SEC = 60.0
 
 
 class TelemetryTracker:

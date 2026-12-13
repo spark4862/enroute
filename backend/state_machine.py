@@ -25,7 +25,7 @@ from policy import (
 )
 from quota import compute_play_quota, validate_strict_config_update
 from storage import CONFIG_PATH, Database, load_config, save_config
-from telemetry import TelemetryTracker
+from telemetry import MAX_TELEMETRY_CHUNK_SEC, TelemetryTracker
 from transport import build_flight_trip, build_highway_trip, build_hsr_trip
 
 FLUSH_INTERVAL_SEC = 15.0
@@ -837,6 +837,14 @@ class WorkbenchEngine:
             if source == "extension":
                 self.telemetry.mark_extension_heartbeat(ts)
 
+            try:
+                sec = float(seconds)
+            except (TypeError, ValueError):
+                sec = 0.0
+            if not math.isfinite(sec):
+                sec = 0.0
+            clamped_seconds = max(0.0, min(MAX_TELEMETRY_CHUNK_SEC, sec))
+
             domain = extract_domain(url) if url else ""
             if url:
                 verdict = self.evaluate_url(url)
@@ -849,7 +857,7 @@ class WorkbenchEngine:
                         day=day,
                         key_name=domain,
                         category=verdict["category"],
-                        seconds=seconds,
+                        seconds=clamped_seconds,
                         blocked=actually_blocked,
                         ts=ts,
                     )
@@ -866,7 +874,7 @@ class WorkbenchEngine:
                         day=day,
                         key_name=app_name,
                         category=classify_app_category(self.cfg, self.mode, app_name),
-                        seconds=seconds,
+                        seconds=clamped_seconds,
                         blocked=blocked,
                         ts=ts,
                     )

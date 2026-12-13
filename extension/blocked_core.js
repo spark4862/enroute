@@ -18,6 +18,21 @@
     return `${Math.max(0, Math.round((Number(seconds) || 0) / 60))} 分钟`;
   }
 
+  // 仅允许跳回 http/https 目标页，拒绝 javascript:/data:/file: 等非网页协议
+  function safeHttpUrl(rawUrl) {
+    const raw = String(rawUrl || "").trim();
+    if (!raw) return "";
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.href;
+      }
+    } catch {
+      // 非法或相对路径直接拒绝
+    }
+    return "";
+  }
+
   function createApi(base, secret) {
     const headers = { "Content-Type": "application/json", "X-Workbench-Secret": secret };
     return {
@@ -193,5 +208,7 @@
     if (dash.interception_mode === "one_sec") startOneSecFlow(ctx, dash);
   }
 
-  root.LWBlockedCore = { modeLabel, fmtMin, createApi, init };
+  const api = { modeLabel, fmtMin, safeHttpUrl, createApi, init };
+  root.LWBlockedCore = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : self);

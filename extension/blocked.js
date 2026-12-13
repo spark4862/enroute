@@ -40,7 +40,8 @@
     targetUrl,
     setMsg,
     backToTarget() {
-      if (targetUrl) location.href = targetUrl;
+      const safe = core.safeHttpUrl(targetUrl);
+      if (safe) location.href = safe;
     },
   });
 })();

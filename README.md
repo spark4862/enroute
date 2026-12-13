@@ -18,7 +18,7 @@ life-workbench/
 ├── web/                                # 前端工作台、实时地图引擎、Web Audio 白噪音与拦截页
 ├── extension/                          # Chrome / Edge / Arc MV3 实时拦截扩展
 ├── scripts/                            # 离线高精度高铁轨迹与预烘焙公路网生成脚本
-└── data/                               # 运行时配置 config.json、workbench.db 与导出的周报（勿手动覆写）
+└── data/                               # 运行时配置 config.json、共享密钥 .workbench-secret、workbench.db 与导出的周报（勿手动覆写）
 ```
 
 详细模块说明见：
@@ -37,11 +37,12 @@ life-workbench/
 
 2. **防破戒与两套网页拦截逻辑**
    - **严格锁模式（`strict_mode`）**：专注与冷却置顶期间禁止降低黑名单强度、关闭严格锁或直接退出程序；唯一临时放行通道为 **严格锁紧急通行**（需填写原因，限时开放且**不扣除娱乐额度**）。
-   - **标准拦截 vs One Sec 正念缓冲（`interception_mode`）**：拦截页面支持直接阻断回工作台，或在 `one_sec` 模式下经过深呼吸倒计时后直接于拦截页切换进入娱乐模式并跳转原网页。
+   - **标准拦截 vs One Sec 正念缓冲（`interception_mode`）**：拦截页面展示今日专注进度、娱乐余额与放行代价决策面板，支持直接阻断回工作台，或在 `one_sec` 模式下跟着呼吸圆环完成倒计时后直接于拦截页切换进入娱乐模式并跳转原网页。
+   - **本机共享密钥鉴权（`X-Workbench-Secret`）**：后端与原生宿主共享 `data/.workbench-secret`（`0600` 权限），所有 `/api/*` 请求强制校验该密钥；工作台页面由服务端自动注入密钥，浏览器扩展需在选项页配对后才启用拦截。
 
 3. **轻量化存储与 SQLite WAL 写放大治理**
    - 运行态/历史航旅仅持久化 `route_id` 与进度标量，不复制几何坐标；重启或读取时从路网目录/离线路网按需重建轨迹（`resolve_trip_geometry`）。
-   - 高频心跳（秒级应用/网页遥测、会话进度、在途行程）在内存缓冲并按 `15s` 间隔批量落库；配合跨天与手动 **30 天温数据压缩 / 180 天冷归档** 及 `wal_checkpoint(TRUNCATE)`，保持数据库体积极小。
+   - 高频心跳（秒级应用/网页遥测、会话进度、在途行程）在内存缓冲并按 `15s` 间隔批量落库，配合 `PRAGMA wal_autocheckpoint=200`、跨天与手动 **30 天温数据压缩 / 180 天冷归档** 及 `wal_checkpoint(TRUNCATE)`，保持数据库与 `-wal` 体积极小。
 
 ---
 
@@ -67,11 +68,12 @@ python3 backend/server.py
 # 默认监听 http://127.0.0.1:18421
 ```
 
-### 4. 安装浏览器扩展（Chrome / Edge / Arc）
+### 4. 安装并配对浏览器扩展（Chrome / Edge / Arc）
 
 1. 打开 `chrome://extensions`（或 `edge://extensions`）并开启右上角「开发者模式」。
 2. 点击「加载解压缩的扩展」，选择本仓库的 `extension/` 目录。
-3. Safari 用户无需安装扩展，原生宿主会自动通过 AppleScript 检查并拦截标签页。
+3. **必须完成配对**：在扩展详情中打开「扩展程序选项」（`options.html`），从工作台 **预设与规则 → 扩展配对** 复制端口与共享密钥填入并点击「保存」（可点击「测试连接」验证）。**未配对时扩展不会执行任何拦截**。
+4. Safari 用户无需安装扩展，原生宿主会自动通过 AppleScript 检查并拦截标签页；若系统拒绝「自动化」权限，宿主会弹窗提示前往系统设置授权。
 
 ### 5. 可选：macOS 系统勿扰快捷指令联动
 
@@ -86,8 +88,8 @@ python3 backend/server.py
 python3 -m py_compile backend/*.py
 python3 -m unittest backend/tests/test_workbench.py -v
 
-# 前端与扩展 JS 语法检查
-node --check web/*.js web/js/*.js extension/*.js
+# 前端、扩展与策略一致性脚本语法检查
+node --check web/*.js web/js/*.js extension/*.js backend/tests/policy_parity.js
 
 # 编译原生 macOS Swift 宿主
 bash ./build_app.sh

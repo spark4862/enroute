@@ -8,13 +8,13 @@
 
 | 文件 | 行数规模 | 核心职责 |
 | :--- | :--- | :--- |
-| `server.py` | HTTP 路由入口 | `ThreadingHTTPServer` 与静态资源托管，参数安全解析（`_safe_int` / `_safe_float`）及 API 路由分发 |
-| `state_machine.py` | 状态机核心 | `WorkbenchEngine`：线程安全的 `rest / focus / play` 切换、`tick` 推进、HID Idle 与在途航旅控制 |
+| `server.py` | HTTP 路由入口 | `ThreadingHTTPServer`、`_Routes` 路由表分发、`X-Workbench-Secret` 接口鉴权与页面密钥注入 |
+| `state_machine.py` | 状态机核心 | `WorkbenchEngine`：线程安全的 `rest / focus / play` 切换、`tick` 推进、HID Idle、遥测时长钳位与在途航旅控制 |
 | `quota.py` | 额度与严格锁校验 | `compute_play_quota()` 额度数学计算、`validate_strict_config_update()` 防规则退让校验 |
-| `telemetry.py` | 遥测批处理缓冲 | `TelemetryTracker`：15 秒批量聚合并刷盘应用/域名耗时、屏蔽通知与扩展心跳检测 |
+| `telemetry.py` | 遥测批处理缓冲 | `TelemetryTracker`：15 秒批量聚合并刷盘应用/域名耗时、单次上报上限（60s）、屏蔽通知与扩展心跳检测（180s 超时） |
 | `engine_snapshots.py` | 状态快照组装 | 构建 `/api/policy` 与 `/api/status` 响应快照字典 |
 | `storage.py` | SQLite 核心 CRUD | `Database` 连接管理、任务/会话/轻量行程（`active_trip_state` + `trip_history`）与 OSRM 缓存 |
-| `db_schema.py` | 表结构与配置落盘 | `SCHEMA_SQL`、旧表 `transport_trips` 自动迁移、`load_config` / `save_config`（原子替换） |
+| `db_schema.py` | 表结构、密钥与配置 | `SCHEMA_SQL`（含 `wal_autocheckpoint=200`）、`load_or_create_secret()`（`0600`）、旧表迁移与 `config.json` 原子写入 |
 | `storage_analytics.py` | 聚合与周账本查询 | `DatabaseAnalyticsMixin`：每日统计、有效专注连胜天数、24h 泳道图、护照里程与本周账本 |
 | `compaction.py` | 冷热分级压缩 | `checkpoint_wal`、30 天温数据碎片合并/事件清理、180 天冷月度汇总、`VACUUM` 与库体积分析 |
 | `history_service.py` | 历史控制台与图鉴 | 时间轴趋势、分页日志检索、分时段耗时榜、21 中国+10 全球枢纽图鉴与 JSON 全量导出 |
@@ -34,12 +34,14 @@
   - `trip_history`：仅在行程 100% 抵达后写入一行抵达凭证（无大体积轨迹点）。
   - `highway_cache`：按 LRU（`last_used_at`）保留上限条数（默认 100 条），避免 OSRM 高速几何无限膨胀。
 - **批处理与压缩策略**：
-  - `FLUSH_INTERVAL_SEC = 15.0`：常规遥测、会话秒数与在途进度每 15 秒合并提交一次；状态切换或违规拦截立刻刷盘。
+  - `FLUSH_INTERVAL_SEC = 15.0`：常规遥测、会话秒数与在途进度每 15 秒合并提交一次；状态切换或违规拦截立刻刷盘；配合 `PRAGMA wal_autocheckpoint=200` 抑制长会话下的 `-wal` 体积增长。
   - **温层（默认 > 30 天）**：清理常规噪声事件，同日同类型空白碎片 `rest` 会话合并；**冷层（默认 > 180 天）**：聚合进 `archive_monthly_summary` 与 `archive_monthly_usage` 并清理原始明细，保留永久月度与护照汇总。
 
 ---
 
-## 三、 主要 HTTP API
+## 三、 接口鉴权与主要 HTTP API
+
+> 所有 `/api/*` 接口均校验请求头 `X-Workbench-Secret`（与 `data/.workbench-secret` 一致，可通过环境变量 `WORKBENCH_SECRET` 覆盖）；访问 `/`、`/index.html`、`/blocked.html` 时服务端自动注入 `window.LW_SECRET`。扩展侧 `extension/policy.js` 与后端 `backend/policy.py` 通过 `backend/tests/policy_parity.js` 做 720 组自动化一致性回归。
 
 | Method & Path | 说明 |
 | :--- | :--- |
