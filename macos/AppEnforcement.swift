@@ -74,13 +74,17 @@ extension AppDelegate {
         }.min() ?? 0.0
     }
 
-    func postJSON(_ path: String, payload: [String: Any]) {
+    func postJSON(_ path: String, payload: [String: Any], completion: (() -> Void)? = nil) {
         guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
-        var req = makeAuthorizedRequest(BASE_URL.appendingPathComponent(path), timeout: 1.0)
+        var req = makeAuthorizedRequest(BASE_URL.appendingPathComponent(path), timeout: 2.0)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = data
-        URLSession.shared.dataTask(with: req).resume()
+        URLSession.shared.dataTask(with: req) { _, _, _ in
+            if let completion {
+                DispatchQueue.main.async { completion() }
+            }
+        }.resume()
     }
 
     func postIdle(seconds: Double, locked: Bool) {
@@ -120,17 +124,21 @@ extension AppDelegate {
         switch policy.mode {
         case "focus":
             let icon: String
-            switch policy.visual_theme {
-            case "hsr":
-                icon = "🚄"
-            case "highway":
-                icon = "🚗"
-            default:
-                icon = "✈️"
+            if policy.is_warmup == true {
+                icon = "🌱"
+            } else {
+                switch policy.visual_theme {
+                case "hsr":
+                    icon = "🚄"
+                case "highway":
+                    icon = "🚗"
+                default:
+                    icon = "✈️"
+                }
             }
             let remStr = fmtRemainShort(policy.remaining_seconds)
-            menuText = "\(icon) \(remStr)·\(kmTag)"
-            capsuleText = "\(icon) \(remStr) · \(kmTag)"
+            menuText = policy.is_warmup == true ? "\(icon) 热身 \(remStr)" : "\(icon) \(remStr)·\(kmTag)"
+            capsuleText = policy.is_warmup == true ? "\(icon) 热身 \(remStr)" : "\(icon) \(remStr) · \(kmTag)"
             accent = NSColor(srgbRed: 0.20, green: 0.83, blue: 0.60, alpha: 1)
         case "play":
             menuText = "🎮 \(fmtClock(policy.remaining_seconds))"
@@ -163,6 +171,7 @@ extension AppDelegate {
         }
 
         statusItem.button?.title = menuText
+        updateStatusMenu(policy)
         capsuleView.text = capsuleText
         capsuleView.accent = accent
         capsuleView.needsDisplay = true
@@ -181,6 +190,34 @@ extension AppDelegate {
             showMainWindow()
         } else if enteredFloatingRest || finishedToRest {
             showMainWindow()
+        }
+    }
+
+    func updateStatusMenu(_ policy: PolicyPayload) {
+        let focusStr = fmtMinutesSummary(policy.today_focus_seconds ?? 0)
+        let goalStr = fmtMinutesSummary(policy.daily_goal_seconds ?? 14400)
+        let playStr = fmtMinutesSummary(policy.play_remaining_seconds ?? 0)
+        menuSummaryItem?.title = "今日专注 \(focusStr) / \(goalStr) · 娱乐余 \(playStr)"
+
+        let canLaunchFocus = policy.mode == "rest" && (policy.rest_kind ?? "free") != "cooldown"
+        menuQuickFocusItem?.isHidden = !canLaunchFocus
+        if let tripTitle = policy.active_trip_title, !tripTitle.isEmpty {
+            let shortTrip = tripTitle.count > 16 ? String(tripTitle.prefix(16)) + "…" : tripTitle
+            menuQuickFocusItem?.title = "⚡ 继续行程（\(shortTrip) · 25m）"
+        } else {
+            menuQuickFocusItem?.title = "⚡ 一键专注 25m"
+        }
+        menuWarmupItem?.isHidden = !canLaunchFocus
+        menuWorkIdleItem?.isHidden = policy.mode != "focus"
+        menuResumeIdleItem?.isHidden = policy.can_resume_idle != true
+
+        let canEndFocus = policy.mode == "focus" && policy.strict_locked_now != true
+        let canEndPlay = policy.mode == "play"
+        menuEndSessionItem?.isHidden = !(canEndFocus || canEndPlay)
+        if canEndPlay {
+            menuEndSessionItem?.title = "☕ 结束娱乐，回到休息"
+        } else {
+            menuEndSessionItem?.title = "🏁 结束本轮专注"
         }
     }
 

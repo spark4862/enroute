@@ -53,8 +53,13 @@
 
   function renderAll(data) {
     const prevActiveId = state.data?.active_trip?.id;
+    const prevWarmupUpgraded = Boolean(state.data?.warmup_upgraded);
     const newActiveId = data.active_trip?.id;
     state.data = data;
+
+    if (data.mode === "focus" && data.warmup_upgraded && !prevWarmupUpgraded) {
+      LW.showToast("5 分钟热身完成，已无缝转入 25 分钟心流专注！", "info");
+    }
 
     if (prevActiveId !== newActiveId) {
       if (data.active_trip) {
@@ -126,15 +131,27 @@
   }
 
   function openReflectionModal(sessionId, title, msgText, badgeText, trip) {
+    const goalLine = trip?.goal_title
+      ? `<span style="font-size:12.5px;color:var(--accent);font-weight:600;">🎯 项目目标：${LW.escapeHtml(trip.goal_title)}</span>`
+      : "";
+    const stopLogs = Array.isArray(trip?.stop_logs) ? trip.stop_logs : [];
+    const stopsHtml = stopLogs.length
+      ? `<div class="trip-stop-list"><strong>经停站成果轨迹（${stopLogs.length} 条）</strong>${stopLogs
+          .slice(-6)
+          .map((s) => `<div>· ${LW.escapeHtml(s.day || "")} ${LW.escapeHtml(s.title || "")}：${LW.escapeHtml(s.reflection || "")}</div>`)
+          .join("")}</div>`
+      : "";
     const arrivalHtml = trip
       ? `
-        <div style="display:flex;align-items:center;gap:14px;margin:14px 0;padding:12px 14px;border-radius:12px;border:1px solid rgba(148,163,184,0.28);background:rgba(148,163,184,0.10);">
+        <div style="display:flex;align-items:center;gap:14px;margin:14px 0 8px;padding:12px 14px;border-radius:12px;border:1px solid rgba(148,163,184,0.28);background:rgba(148,163,184,0.10);">
           <div id="modalArrivalStamp" style="flex-shrink:0;width:62px;height:62px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;letter-spacing:1px;color:#059669;border:2px dashed #10b981;">已抵达</div>
           <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
             <strong style="font-size:14px;">${LW.escapeHtml(trip.title || "")}</strong>
+            ${goalLine}
             <span style="font-size:13px;color:var(--muted);">里程 +${LW.escapeHtml(String(trip.total_km ?? 0))} km 已计入护照</span>
           </div>
         </div>
+        ${stopsHtml}
       `
       : "";
 
@@ -258,23 +275,29 @@
     LW.notifyNative({ type: "bringToFront" });
   }
 
-  async function submitFocusLaunch({ enableDnd = false } = {}) {
+  async function submitFocusLaunch({ enableDnd = false, isWarmup = false } = {}) {
+    const titleVal = document.getElementById("focusTitleInput").value.trim() || (isWarmup ? "5 分钟热身专注" : "");
+    const durVal = isWarmup ? 5 : Number(document.getElementById("focusMinutesInput").value);
     const res = await LW.api("/api/mode/focus", {
       method: "POST",
       body: JSON.stringify({
         preset_id: document.getElementById("focusPresetSelect").value,
-        title: document.getElementById("focusTitleInput").value,
-        duration_minutes: Number(document.getElementById("focusMinutesInput").value),
+        title: titleVal,
+        duration_minutes: durVal,
         task_id: state.selectedTaskId,
         visual_theme: state.vehicleType,
         trip: LW.trips.buildTripSpecForSubmit(),
+        is_warmup: Boolean(isWarmup),
       }),
     });
     state.selectedTaskId = null;
     LW.notifyNative({ type: "refreshPolicy" });
     renderAll(res.status);
     LW.switchTab("companion");
-    if (enableDnd) {
+    if (isWarmup) {
+      LW.showToast("已开启 5 分钟热身起步：到点不打断，无缝切入 25 分钟心流", "info");
+    }
+    if (enableDnd && res.status?.dnd_policy !== "auto") {
       try {
         const dnd = await LW.api("/api/system/dnd", {
           method: "POST",
@@ -289,15 +312,16 @@
     }
   }
 
-  function launchFocusFlow() {
-    if (state.data?.ask_dnd_on_focus) {
+  function launchFocusFlow({ isWarmup = false } = {}) {
+    const dndPolicy = state.data?.dnd_policy || (state.data?.ask_dnd_on_focus ? "ask" : "off");
+    if (dndPolicy === "ask" && !isWarmup) {
       LW.showModal({
         badge: "专注勿扰联动",
         title: "是否同步开启 macOS 勿扰模式？",
         bodyHtml: `
-          <p style="margin:0 0 8px;">开启专注期间若希望屏蔽系统横幅弹窗，可尝试触发快捷指令「${LW.escapeHtml(state.data.dnd_shortcut_name || "专注免打扰")}」。</p>
+          <p style="margin:0 0 8px;">开启专注期间若希望屏蔽系统横幅弹窗，可触发快捷指令「${LW.escapeHtml(state.data.dnd_shortcut_name || "专注免打扰")}」。</p>
           <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;">
-            <input type="checkbox" id="chkDisableAskDnd" /> 下次不再弹窗询问（可在规则设置恢复）
+            <input type="checkbox" id="chkRememberDnd" /> 记住选择，以后不再弹窗（可在规则设置随时修改）
           </label>
         `,
         actions: [
@@ -305,27 +329,36 @@
             label: "仅开启专注",
             className: "btn secondary",
             onClick: async () => {
-              if (document.getElementById("chkDisableAskDnd")?.checked) {
-                LW.api("/api/config", { method: "POST", body: JSON.stringify({ ask_dnd_on_focus: false }) }).catch(() => {});
+              if (document.getElementById("chkRememberDnd")?.checked) {
+                LW.api("/api/config", { method: "POST", body: JSON.stringify({ dnd_policy: "off" }) }).catch(() => {});
               }
-              try { await submitFocusLaunch({ enableDnd: false }); } catch (err) { LW.showToast(err.message); }
+              try { await submitFocusLaunch({ enableDnd: false, isWarmup }); } catch (err) { LW.showToast(err.message); }
             },
           },
           {
             label: "开启专注 + 系统勿扰",
             className: "btn primary",
             onClick: async () => {
-              if (document.getElementById("chkDisableAskDnd")?.checked) {
-                LW.api("/api/config", { method: "POST", body: JSON.stringify({ ask_dnd_on_focus: false }) }).catch(() => {});
+              if (document.getElementById("chkRememberDnd")?.checked) {
+                LW.api("/api/config", { method: "POST", body: JSON.stringify({ dnd_policy: "auto" }) }).catch(() => {});
               }
-              try { await submitFocusLaunch({ enableDnd: true }); } catch (err) { LW.showToast(err.message); }
+              try { await submitFocusLaunch({ enableDnd: true, isWarmup }); } catch (err) { LW.showToast(err.message); }
             },
           },
         ],
       });
       return;
     }
-    submitFocusLaunch({ enableDnd: false }).catch((err) => LW.showToast(err.message));
+    submitFocusLaunch({ enableDnd: false, isWarmup }).catch((err) => LW.showToast(err.message));
+  }
+
+  async function triggerQuickFocus(warmup) {
+    try {
+      const res = await postModeTransition("/api/mode/quick-focus", { minutes: warmup ? 5 : 25, warmup }, "companion");
+      LW.showToast(res.message, "info");
+    } catch (err) {
+      LW.showToast(err.message);
+    }
   }
 
   function openOneSecPlayModal(minutes, title) {
@@ -385,6 +418,9 @@
     document.getElementById("btnStartRest")?.addEventListener("click", () => handleCompanionAction("rest"));
     document.getElementById("btnQuickRest")?.addEventListener("click", () => handleCompanionAction("rest"));
     document.getElementById("btnEmergencyHeader")?.addEventListener("click", () => openEmergencyPassModal());
+    document.getElementById("btnQuickFocusStrip")?.addEventListener("click", () => triggerQuickFocus(false));
+    document.getElementById("btnWarmupFocusStrip")?.addEventListener("click", () => triggerQuickFocus(true));
+    document.getElementById("btnStartWarmup")?.addEventListener("click", () => launchFocusFlow({ isWarmup: true }));
 
     document.querySelectorAll(".dur-chip").forEach((chip) => {
       chip.addEventListener("click", () => {

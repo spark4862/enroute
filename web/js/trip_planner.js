@@ -256,6 +256,12 @@
       b.disabled = isContinue;
     });
 
+    const goalInput = document.getElementById("tripGoalInput");
+    if (goalInput && !goalInput.matches(":focus")) {
+      if (isContinue && state.data?.active_trip) {
+        goalInput.value = state.data.active_trip.goal_title || "";
+      }
+    }
     const summary = getPreviewedTripSummary();
     document.getElementById("tripPreviewText").textContent = summary.text;
     if (summary.bp) {
@@ -283,27 +289,31 @@
   }
 
   function buildTripSpecForSubmit() {
-    if (state.data?.active_trip && state.relayMode === "continue") return { continue_trip: true };
+    const goalTitle = document.getElementById("tripGoalInput")?.value?.trim() || "";
+    const withGoal = (spec) => (goalTitle ? { ...spec, goal_title: goalTitle } : spec);
+    if (state.data?.active_trip && state.relayMode === "continue") return withGoal({ continue_trip: true });
     if (state.vehicleType === "flight") {
-      return state.flightKind === "schedule"
-        ? { vehicle_type: "flight", schedule_id: document.getElementById("flightSchedSelect").value }
-        : { vehicle_type: "flight", from_code: document.getElementById("flightFromAirport").value, to_code: document.getElementById("flightToAirport").value };
+      return withGoal(
+        state.flightKind === "schedule"
+          ? { vehicle_type: "flight", schedule_id: document.getElementById("flightSchedSelect").value }
+          : { vehicle_type: "flight", from_code: document.getElementById("flightFromAirport").value, to_code: document.getElementById("flightToAirport").value }
+      );
     }
-    if (state.vehicleType === "hsr") return { vehicle_type: "hsr", schedule_id: document.getElementById("hsrSchedSelect").value };
+    if (state.vehicleType === "hsr") return withGoal({ vehicle_type: "hsr", schedule_id: document.getElementById("hsrSchedSelect").value });
     if (state.highwayMode === "cruise") {
       const cid = document.getElementById("hwCorridorSelect").value;
       const cor = (state.catalog?.highway_corridors || []).find((c) => c.id === cid) || { from: "上海", to: "北京", code: "G2" };
-      return {
+      return withGoal({
         vehicle_type: "highway", trip_mode: "cruise", from_city: cor.from, to_city: cor.to,
         corridor_code: cor.code, speed_kmh: Number(document.getElementById("hwCruiseSpeedInput").value) || 100,
-      };
+      });
     }
-    return {
+    return withGoal({
       vehicle_type: "highway", trip_mode: "fixed",
       from_city: document.getElementById("hwFromCity").value,
       to_city: document.getElementById("hwToCity").value,
       speed_kmh: Number(document.getElementById("hwSpeedInput").value) || 100,
-    };
+    });
   }
 
   async function loadTransportCatalog() {

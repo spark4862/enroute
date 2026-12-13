@@ -11,9 +11,9 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="/styles/base.css?v=20" />
-  <link rel="stylesheet" href="/styles/shell.css?v=20" />
-  <link rel="stylesheet" href="/styles/views.css?v=20" />
+  <link rel="stylesheet" href="/styles/base.css?v=21" />
+  <link rel="stylesheet" href="/styles/shell.css?v=21" />
+  <link rel="stylesheet" href="/styles/views.css?v=21" />
 </head>
 <body>
   <div class="app-layout" id="appLayout">
@@ -124,11 +124,15 @@
           </div>
         </header>
 
-        <!-- 自由休息提示条（精简为细发丝提示条） -->
+        <!-- 自由休息提示条（附 1 秒发车与 5 分钟热身起步快捷按钮） -->
         <section class="standby-strip" id="standbyStrip">
           <span class="status-dot rest" aria-hidden="true"></span>
           <strong>自由休息中</strong>
-          <span>仅通讯软件可用；请在下方发起「专注」或「娱乐」。</span>
+          <span>仅通讯软件可用；可 1 秒沿用上次设置直接出发，或在下方自定义。</span>
+          <div class="standby-quick-actions">
+            <button type="button" class="btn primary small" id="btnQuickFocusStrip">⚡ 1 秒专注 25m</button>
+            <button type="button" class="btn secondary small" id="btnWarmupFocusStrip">🌱 5m 热身起步</button>
+          </div>
         </section>
 
         <!-- 在途未完成旅途接力条 -->
@@ -138,6 +142,7 @@
             <span id="relayMeta">已推进 -- · 抵达终点后计入护照（中途更换旅途不计里程）</span>
           </div>
           <div class="relay-actions">
+            <button type="button" class="btn secondary small" id="btnEditTripGoal">绑定项目目标</button>
             <button type="button" class="btn primary small" id="btnUseRelay">继续接力</button>
             <button type="button" class="btn danger-ghost small" id="btnAbandonRelay">放弃清零</button>
           </div>
@@ -278,6 +283,11 @@
                   </div>
                 </div>
 
+                <div class="field">
+                  <label>绑定本趟航旅的项目目标（选填 · 每次打卡将记为本行程经停日志）</label>
+                  <input type="text" id="tripGoalInput" placeholder="例如：完成毕业论文第三章 / 上线支付模块 v2" maxlength="120" />
+                </div>
+
                 <div class="recommend-box" id="recommendBox">
                   <span class="rec-title">智能班次推荐</span>
                   <div class="rec-chips" id="recommendChips"></div>
@@ -301,7 +311,10 @@
               </div>
 
               <div class="preset-preview" id="focusPresetPreview"></div>
-              <button type="submit" class="btn primary full">启程 · 开始专注</button>
+              <div class="btn-split">
+                <button type="submit" class="btn primary">启程 · 开始专注</button>
+                <button type="button" class="btn secondary" id="btnStartWarmup" title="低门槛先做 5 分钟，到点不打断无缝转入 25 分钟心流">🌱 5m 热身起步</button>
+              </div>
             </form>
           </div>
 
@@ -648,7 +661,6 @@
 
               <div class="checkbox-row">
                 <label class="toggle-check"><input type="checkbox" id="cfgStrictMode" /> 启用严格锁（锁定期不可撤回规则或退出；提供「填理由紧急通行 · 不扣娱乐」）</label>
-                <label class="toggle-check"><input type="checkbox" id="cfgAskDnd" /> 发起专注时询问是否开启系统勿扰模式</label>
               </div>
 
               <div class="field-row">
@@ -664,6 +676,14 @@
                   <input type="number" id="cfgOneSecDelay" min="3" max="30" value="8" />
                 </div>
                 <div class="field">
+                  <label>专注勿扰联动策略</label>
+                  <select id="cfgDndPolicy">
+                    <option value="auto">静默自动开启（发起专注时零弹窗）</option>
+                    <option value="ask">每次发起专注前弹窗询问</option>
+                    <option value="off">不自动联动系统勿扰</option>
+                  </select>
+                </div>
+                <div class="field">
                   <label>系统勿扰快捷指令名称</label>
                   <input type="text" id="cfgDndShortcut" value="专注免打扰" />
                 </div>
@@ -675,89 +695,64 @@
 
             <div class="divider"></div>
 
-            <div class="ext-guide">
-              <h3>浏览器扩展安装指引（Chrome / Edge / Arc 毫秒级网页拦截）</h3>
-              <p>1. 打开浏览器的扩展管理页面（如 <code>chrome://extensions</code>），开启右上角「开发者模式」。</p>
-              <p>2. 点击「加载解压缩的扩展」，选择下面目录：</p>
-              <div class="path-copy-row">
-                <code id="extPathCode">/Users/xuhongyang/Documents/life-workbench/extension</code>
-                <button type="button" class="btn secondary small" id="btnCopyExtPath">复制路径</button>
+            <details class="adv-drawer" id="extPairingDrawer">
+              <summary>高级 · 浏览器扩展安装与密钥配对（Chrome / Edge / Arc）</summary>
+              <div class="ext-guide" style="margin-top: 12px;">
+                <p>1. 打开浏览器的扩展管理页面（如 <code>chrome://extensions</code>），开启右上角「开发者模式」。</p>
+                <p>2. 点击「加载解压缩的扩展」，选择下面目录：</p>
+                <div class="path-copy-row">
+                  <code id="extPathCode">/Users/xuhongyang/Documents/life-workbench/extension</code>
+                  <button type="button" class="btn secondary small" id="btnCopyExtPath">复制路径</button>
+                </div>
+                <p>3. 打开扩展的「选项」页，填入下面端口与共享密钥并保存，扩展才会接受本工作台的策略：</p>
+                <div class="path-copy-row">
+                  <code id="pairPortCode">18421</code>
+                  <code id="pairSecretCode">—</code>
+                  <button type="button" class="btn secondary small" id="btnCopyPairSecret">复制密钥</button>
+                </div>
+                <p class="muted">密钥由后端生成并保存在 <code>data/.workbench-secret</code>（仅本机可读）。未配对时扩展不做任何拦截。</p>
+                <p class="muted">Safari 用户无需扩展，由宿主自动通过 AppleScript 读取并拦截。</p>
               </div>
-              <p>3. 打开扩展的「选项」页，填入下面端口与共享密钥并保存，扩展才会接受本工作台的策略：</p>
-              <div class="path-copy-row">
-                <code id="pairPortCode">18421</code>
-                <code id="pairSecretCode">—</code>
-                <button type="button" class="btn secondary small" id="btnCopyPairSecret">复制密钥</button>
-              </div>
-              <p class="muted">密钥由后端生成并保存在 <code>data/.workbench-secret</code>（仅本机可读）。未配对时扩展不做任何拦截。</p>
-              <p class="muted">Safari 用户无需扩展，由宿主自动通过 AppleScript 读取并拦截。</p>
-            </div>
+            </details>
           </section>
         </div>
       </main>
 
-      <!-- 视图 5：历史与存储管理 -->
+      <!-- 视图 5：历史复盘与行为洞察 -->
       <main class="view" id="view-history">
         <header class="view-header">
           <div>
-            <h1>历史与存储</h1>
-            <p class="view-subtitle">24 小时专注泳道图、分级冷热归档与全量日志检索</p>
+            <h1>复盘与历史</h1>
+            <p class="view-subtitle">本周行为洞察、24 小时泳道图与历史明细检索</p>
+          </div>
+          <div class="view-header-meta">
+            <button type="button" class="btn primary small" id="btnCopyWeeklyOutcomes">复制本周推进清单 (MD)</button>
           </div>
         </header>
 
-        <section class="bento-kpi-bar" aria-label="存储健康度指标">
-          <article class="bento-cell">
-            <div class="kpi-label">主数据库体积</div>
-            <div class="kpi-value" id="histDbSize">0 KB</div>
-            <div class="kpi-meta" id="histDbMeta">总计 0 KB</div>
-          </article>
-          <article class="bento-cell">
-            <div class="kpi-label">WAL 预写日志</div>
-            <div class="kpi-value" id="histWalSize">0 KB</div>
-            <div class="kpi-meta" id="histWalMeta">每 15s 批处理提交</div>
-          </article>
-          <article class="bento-cell">
-            <div class="kpi-label">热 / 温明细会话</div>
-            <div class="kpi-value" id="histHotWarmCount">0 条</div>
-            <div class="kpi-meta" id="histHotWarmMeta">日期跨度 暂无</div>
-          </article>
-          <article class="bento-cell">
-            <div class="kpi-label">冷归档月度汇总</div>
-            <div class="kpi-value" id="histColdCount">0 个月</div>
-            <div class="kpi-meta" id="histColdMeta">尚未执行过压缩</div>
-          </article>
-        </section>
-
-        <section class="analytics-grid">
-          <div class="card">
+        <!-- 本周 3 项核心行为洞察 -->
+        <section class="insights-grid section-gap" id="weeklyInsightsCard" aria-label="本周行为洞察">
+          <article class="card insight-card">
             <div class="card-head">
-              <h2>数据表空间与行数分布</h2>
-              <span class="chip" id="histTableCountChip">共 0 张表</span>
+              <h2>高危分心时段</h2>
+              <span class="chip" id="insightWeekChip">本周</span>
             </div>
-            <div id="histTableBars" class="hist-table-bars"></div>
-          </div>
-
-          <div class="card">
+            <div id="insightPeakHours" class="insight-body muted">加载中…</div>
+          </article>
+          <article class="card insight-card">
             <div class="card-head">
-              <h2>冷热分层压缩与备份</h2>
-              <span class="chip" id="histCompactChip">30天/180天策略</span>
+              <h2>紧急通行回放</h2>
+              <span class="chip" id="insightEmergencyCount">0 次</span>
             </div>
-            <form id="retentionForm" class="stack">
-              <div class="quota-inputs">
-                <div class="field"><label>温数据合并(天)</label><input type="number" id="retWarmDays" min="7" max="3650" value="30" /></div>
-                <div class="field"><label>冷数据归档(天)</label><input type="number" id="retColdDays" min="37" max="3650" value="180" /></div>
-                <div class="field"><label>高速缓存上限(条)</label><input type="number" id="retCacheMax" min="20" max="2000" value="100" /></div>
-              </div>
-              <div class="muted" id="histCompactRuleHint">
-                规则：在途与历史航旅仅存轨迹 ID，无几何坐标膨胀；30 天前合并碎片休息并清理常规事件；180 天前按月聚合归档。
-              </div>
-              <div class="btn-split">
-                <button type="submit" class="btn primary" id="btnRunCompaction">保存策略并立即压缩 + 清理 WAL</button>
-                <button type="button" class="btn secondary" id="btnExportHistoryJson">导出完整备份 JSON</button>
-              </div>
-              <div class="muted" id="histLastCompactMeta"></div>
-            </form>
-          </div>
+            <div id="insightEmergencyList" class="insight-body muted">加载中…</div>
+          </article>
+          <article class="card insight-card">
+            <div class="card-head">
+              <h2>有效专注率与产出</h2>
+              <span class="chip" id="insightEffRate">0%</span>
+            </div>
+            <div id="insightOutcomesPreview" class="insight-body muted">加载中…</div>
+          </article>
         </section>
 
         <section class="card section-gap">
@@ -824,7 +819,7 @@
           </div>
         </section>
 
-        <section class="card">
+        <section class="card section-gap">
           <div class="card-head">
             <h2>历史软件与网页耗时榜</h2>
             <div class="hist-usage-controls">
@@ -847,6 +842,67 @@
             </div>
           </div>
         </section>
+
+        <!-- 收起低频工程运维面板，减少日常复盘认知噪音 -->
+        <details class="adv-drawer" id="storageMaintenanceDrawer">
+          <summary>高级 · 数据库健康度与冷热压缩维护</summary>
+          <div class="adv-drawer-body">
+            <section class="bento-kpi-bar" aria-label="存储健康度指标">
+              <article class="bento-cell">
+                <div class="kpi-label">主数据库体积</div>
+                <div class="kpi-value" id="histDbSize">0 KB</div>
+                <div class="kpi-meta" id="histDbMeta">总计 0 KB</div>
+              </article>
+              <article class="bento-cell">
+                <div class="kpi-label">WAL 预写日志</div>
+                <div class="kpi-value" id="histWalSize">0 KB</div>
+                <div class="kpi-meta" id="histWalMeta">每 15s 批处理提交</div>
+              </article>
+              <article class="bento-cell">
+                <div class="kpi-label">热 / 温明细会话</div>
+                <div class="kpi-value" id="histHotWarmCount">0 条</div>
+                <div class="kpi-meta" id="histHotWarmMeta">日期跨度 暂无</div>
+              </article>
+              <article class="bento-cell">
+                <div class="kpi-label">冷归档月度汇总</div>
+                <div class="kpi-value" id="histColdCount">0 个月</div>
+                <div class="kpi-meta" id="histColdMeta">尚未执行过压缩</div>
+              </article>
+            </section>
+
+            <section class="analytics-grid" style="margin-bottom: 0;">
+              <div class="card">
+                <div class="card-head">
+                  <h2>数据表空间与行数分布</h2>
+                  <span class="chip" id="histTableCountChip">共 0 张表</span>
+                </div>
+                <div id="histTableBars" class="hist-table-bars"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <h2>冷热分层压缩与备份</h2>
+                  <span class="chip" id="histCompactChip">30天/180天策略</span>
+                </div>
+                <form id="retentionForm" class="stack">
+                  <div class="quota-inputs">
+                    <div class="field"><label>温数据合并(天)</label><input type="number" id="retWarmDays" min="7" max="3650" value="30" /></div>
+                    <div class="field"><label>冷数据归档(天)</label><input type="number" id="retColdDays" min="37" max="3650" value="180" /></div>
+                    <div class="field"><label>高速缓存上限(条)</label><input type="number" id="retCacheMax" min="20" max="2000" value="100" /></div>
+                  </div>
+                  <div class="muted" id="histCompactRuleHint">
+                    规则：在途与历史航旅仅存轨迹 ID，无几何坐标膨胀；30 天前合并碎片休息并清理常规事件；180 天前按月聚合归档。
+                  </div>
+                  <div class="btn-split">
+                    <button type="submit" class="btn primary" id="btnRunCompaction">保存策略并立即压缩 + 清理 WAL</button>
+                    <button type="button" class="btn secondary" id="btnExportHistoryJson">导出完整备份 JSON</button>
+                  </div>
+                  <div class="muted" id="histLastCompactMeta"></div>
+                </form>
+              </div>
+            </section>
+          </div>
+        </details>
       </main>
       </div>
     </div>
@@ -862,17 +918,17 @@
     </div>
   </div>
 
-  <script src="/js/core.js?v=20"></script>
-  <script src="/js/geo_proj.js?v=20"></script>
-  <script src="/js/tile_layer.js?v=20"></script>
-  <script src="/js/map_overlay.js?v=20"></script>
-  <script src="/js/ambient.js?v=20"></script>
-  <script src="/flight_map.js?v=20"></script>
-  <script src="/js/trip_planner.js?v=20"></script>
-  <script src="/js/dashboard.js?v=20"></script>
-  <script src="/js/companion.js?v=20"></script>
-  <script src="/js/rules_editor.js?v=20"></script>
-  <script src="/js/history.js?v=20"></script>
-  <script src="/app.js?v=20"></script>
+  <script src="/js/core.js?v=21"></script>
+  <script src="/js/geo_proj.js?v=21"></script>
+  <script src="/js/tile_layer.js?v=21"></script>
+  <script src="/js/map_overlay.js?v=21"></script>
+  <script src="/js/ambient.js?v=21"></script>
+  <script src="/flight_map.js?v=21"></script>
+  <script src="/js/trip_planner.js?v=21"></script>
+  <script src="/js/dashboard.js?v=21"></script>
+  <script src="/js/companion.js?v=21"></script>
+  <script src="/js/rules_editor.js?v=21"></script>
+  <script src="/js/history.js?v=21"></script>
+  <script src="/app.js?v=21"></script>
 </body>
 </html>

@@ -72,7 +72,8 @@
     document.getElementById("qWorkBreakMin").value = q.continuous_work_break_minutes ?? 45;
     document.getElementById("qEmergencyMin").value = q.emergency_pass_minutes ?? 3;
     document.getElementById("cfgStrictMode").checked = Boolean(cfg.strict_mode);
-    document.getElementById("cfgAskDnd").checked = cfg.ask_dnd_on_focus !== false;
+    const dndPolicyEl = document.getElementById("cfgDndPolicy");
+    if (dndPolicyEl) dndPolicyEl.value = cfg.dnd_policy || (cfg.ask_dnd_on_focus === false ? "off" : "ask");
     document.getElementById("cfgInterceptionMode").value = cfg.interception_mode || "standard";
     document.getElementById("cfgOneSecDelay").value = cfg.one_sec_delay_seconds ?? 8;
     document.getElementById("cfgDndShortcut").value = cfg.dnd_shortcut_name || "专注免打扰";
@@ -90,6 +91,10 @@
     if (tabsWrap.innerHTML !== tabsHtml) tabsWrap.innerHTML = tabsHtml;
 
     document.getElementById("strictLockRuleHint")?.classList.toggle("hidden", !data.strict_locked_now);
+    const extDrawer = document.getElementById("extPairingDrawer");
+    if (extDrawer && !extDrawer.dataset.userToggled) {
+      extDrawer.open = !data.extension_connected;
+    }
     const activeEl = document.activeElement;
     if (state.selectedTab !== "rules" || !activeEl || !activeEl.closest("#view-rules")) {
       fillPresetForm(presets.find((p) => p.id === state.editingPresetId));
@@ -176,7 +181,7 @@
           method: "POST",
           body: JSON.stringify({
             strict_mode: document.getElementById("cfgStrictMode").checked,
-            ask_dnd_on_focus: document.getElementById("cfgAskDnd").checked,
+            dnd_policy: document.getElementById("cfgDndPolicy")?.value || "ask",
             interception_mode: document.getElementById("cfgInterceptionMode").value,
             one_sec_delay_seconds: Number(document.getElementById("cfgOneSecDelay").value || 8),
             dnd_shortcut_name: document.getElementById("cfgDndShortcut").value.trim() || "专注免打扰",
@@ -205,6 +210,10 @@
       } catch (err) {
         LW.showToast(err.message);
       }
+    });
+
+    document.getElementById("extPairingDrawer")?.addEventListener("toggle", (e) => {
+      e.currentTarget.dataset.userToggled = "1";
     });
 
     document.getElementById("btnCopyExtPath")?.addEventListener("click", async () => {

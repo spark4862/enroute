@@ -82,7 +82,8 @@ class _Routes:
         h._send_json({"ok": True, "recommendations": recommend_trips(mins, db=self.db)})
 
     def reports_weekly(self, h: Any, qs: dict) -> None:
-        ledger = self.db.get_weekly_ledger()
+        min_eff = int((self.engine.cfg.get("quotas") or {}).get("min_effective_focus_minutes", 10))
+        ledger = self.db.get_weekly_ledger(min_effective_focus_minutes=min_eff)
         h._send_json({"ok": True, "ledger": ledger, "markdown": format_weekly_markdown(ledger, self.engine.cfg)})
 
     def history_overview(self, h: Any, qs: dict) -> None:
@@ -144,7 +145,22 @@ class _Routes:
             task_id=body.get("task_id"),
             visual_theme=str(body.get("visual_theme", "flight")),
             trip_spec=body.get("trip") if isinstance(body.get("trip"), dict) else None,
+            is_warmup=bool(body.get("is_warmup", False)),
         )
+        h._send_json({"ok": ok, "message": msg, "status": self.engine.get_dashboard()}, 200 if ok else 400)
+
+    def mode_quick_focus(self, h: Any, body: dict) -> None:
+        ok, msg = self.engine.start_quick_focus(
+            minutes=_safe_int(body.get("minutes", 25), 25),
+            warmup=bool(body.get("warmup", False)),
+            preset_id=str(body["preset_id"]) if body.get("preset_id") else None,
+            title=str(body["title"]) if body.get("title") else None,
+            goal_title=str(body["goal_title"]) if body.get("goal_title") else None,
+        )
+        h._send_json({"ok": ok, "message": msg, "status": self.engine.get_dashboard()}, 200 if ok else 400)
+
+    def transport_update_goal(self, h: Any, body: dict) -> None:
+        ok, msg = self.engine.update_active_trip_goal(str(body.get("goal_title", "")))
         h._send_json({"ok": ok, "message": msg, "status": self.engine.get_dashboard()}, 200 if ok else 400)
 
     def transport_abandon(self, h: Any, body: dict) -> None:
@@ -152,7 +168,8 @@ class _Routes:
         h._send_json({"ok": ok, "message": msg, "status": self.engine.get_dashboard()}, 200 if ok else 400)
 
     def reports_export_weekly(self, h: Any, body: dict) -> None:
-        ledger = self.db.get_weekly_ledger()
+        min_eff = int((self.engine.cfg.get("quotas") or {}).get("min_effective_focus_minutes", 10))
+        ledger = self.db.get_weekly_ledger(min_effective_focus_minutes=min_eff)
         md = format_weekly_markdown(ledger, self.engine.cfg)
         reports_dir = self.db.db_path.parent / "reports"
         reports_dir.mkdir(parents=True, exist_ok=True)
@@ -244,7 +261,7 @@ class _Routes:
         h._send_json({"ok": updated is not None, "task": updated, "status": self.engine.get_dashboard()})
 
     def session_reflection(self, h: Any, body: dict, session_id: int) -> None:
-        updated_sess = self.db.update_session_reflection(session_id, str(body.get("reflection", "")))
+        updated_sess = self.engine.save_session_reflection(session_id, str(body.get("reflection", "")))
         h._send_json({"ok": updated_sess is not None, "session": updated_sess, "status": self.engine.get_dashboard()})
 
     def update_config(self, h: Any, body: dict) -> None:
@@ -313,6 +330,8 @@ class WorkbenchServer:
 
         post_routes = {
             "/api/mode/focus": routes.mode_focus,
+            "/api/mode/quick-focus": routes.mode_quick_focus,
+            "/api/transport/goal": routes.transport_update_goal,
             "/api/transport/abandon": routes.transport_abandon,
             "/api/reports/export-weekly": routes.reports_export_weekly,
             "/api/mode/play": routes.mode_play,

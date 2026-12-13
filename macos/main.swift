@@ -9,6 +9,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     var spawnedBackend = false
 
     var statusItem: NSStatusItem!
+    var menuSummaryItem: NSMenuItem!
+    var menuQuickFocusItem: NSMenuItem!
+    var menuWarmupItem: NSMenuItem!
+    var menuWorkIdleItem: NSMenuItem!
+    var menuResumeIdleItem: NSMenuItem!
+    var menuEndSessionItem: NSMenuItem!
     var mainWindow: NSWindow!
     var webView: WKWebView!
     var capsuleWindow: NSWindow!
@@ -166,6 +172,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         statusItem.button?.title = "🔒 待命"
 
         let menu = NSMenu()
+        menuSummaryItem = NSMenuItem(title: "今日专注 0m · 娱乐余 --", action: nil, keyEquivalent: "")
+        menuSummaryItem.isEnabled = false
+        menu.addItem(menuSummaryItem)
+        menu.addItem(NSMenuItem.separator())
+
+        menuQuickFocusItem = NSMenuItem(title: "⚡ 一键专注 25m", action: #selector(quickFocusAction), keyEquivalent: "")
+        menuQuickFocusItem.target = self
+        menu.addItem(menuQuickFocusItem)
+
+        menuWarmupItem = NSMenuItem(title: "🌱 5 分钟热身起步（无缝续跑）", action: #selector(warmupFocusAction), keyEquivalent: "")
+        menuWarmupItem.target = self
+        menu.addItem(menuWarmupItem)
+
+        menuWorkIdleItem = NSMenuItem(title: "⏸ 工作暂歇 (Idle)", action: #selector(workIdleAction), keyEquivalent: "")
+        menuWorkIdleItem.target = self
+        menuWorkIdleItem.isHidden = true
+        menu.addItem(menuWorkIdleItem)
+
+        menuResumeIdleItem = NSMenuItem(title: "▶️ 恢复原专注", action: #selector(resumeIdleAction), keyEquivalent: "")
+        menuResumeIdleItem.target = self
+        menuResumeIdleItem.isHidden = true
+        menu.addItem(menuResumeIdleItem)
+
+        menuEndSessionItem = NSMenuItem(title: "🏁 结束本轮专注", action: #selector(endSessionAction), keyEquivalent: "")
+        menuEndSessionItem.target = self
+        menuEndSessionItem.isHidden = true
+        menu.addItem(menuEndSessionItem)
+
+        menu.addItem(NSMenuItem.separator())
         let openItem = NSMenuItem(title: "打开工作台", action: #selector(showMainWindow), keyEquivalent: "")
         openItem.target = self
         menu.addItem(openItem)
@@ -180,6 +215,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         menu.addItem(quitItem)
 
         statusItem.menu = menu
+    }
+
+    @objc func quickFocusAction() {
+        postJSON("api/mode/quick-focus", payload: ["minutes": 25, "warmup": false]) { [weak self] in
+            self?.refreshPolicy()
+        }
+    }
+
+    @objc func warmupFocusAction() {
+        postJSON("api/mode/quick-focus", payload: ["minutes": 5, "warmup": true]) { [weak self] in
+            self?.refreshPolicy()
+        }
+    }
+
+    @objc func workIdleAction() {
+        postJSON("api/mode/work-idle", payload: [:]) { [weak self] in
+            self?.refreshPolicy()
+        }
+    }
+
+    @objc func resumeIdleAction() {
+        postJSON("api/mode/resume-idle", payload: ["resume_previous": true]) { [weak self] in
+            self?.refreshPolicy()
+        }
+    }
+
+    @objc func endSessionAction() {
+        postJSON("api/mode/rest-free", payload: [:]) { [weak self] in
+            self?.refreshPolicy()
+        }
     }
 
     func setupMainWindow() {

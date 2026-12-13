@@ -71,9 +71,17 @@ struct PolicyPayload: Codable {
     let planned_seconds: Int
     let active_seconds: Int
     let remaining_seconds: Int
+    let is_warmup: Bool?
+    let warmup_upgraded: Bool?
     let trip_done_km: Double?
     let passport_km: Double?
     let accumulated_km: Double?
+    let active_trip_title: String?
+    let active_trip_goal: String?
+    let today_focus_seconds: Int?
+    let daily_goal_seconds: Int?
+    let play_remaining_seconds: Int?
+    let can_resume_idle: Bool?
     let play_locked: Bool
     let strict_mode: Bool?
     let strict_locked_now: Bool?
@@ -162,6 +170,16 @@ func fmtRemainShort(_ seconds: Int) -> String {
         return "\((s + 59) / 60)m"
     }
     return "\(s)s"
+}
+
+func fmtMinutesSummary(_ seconds: Int) -> String {
+    let mins = max(0, seconds) / 60
+    let h = mins / 60
+    let m = mins % 60
+    if h > 0 {
+        return m > 0 ? "\(h)h \(m)m" : "\(h)h"
+    }
+    return "\(m)m"
 }
 
 func fmtCompactKm(_ km: Double) -> String {

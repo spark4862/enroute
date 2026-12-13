@@ -198,6 +198,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "interception_mode": "standard",
     "one_sec_delay_seconds": 8,
     "ask_dnd_on_focus": True,
+    "dnd_policy": "ask",
     "dnd_shortcut_name": "专注免打扰",
     "browsers": list(DEFAULT_BROWSERS),
     "comms_apps": list(DEFAULT_COMMS_APPS),

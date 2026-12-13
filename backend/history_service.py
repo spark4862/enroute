@@ -91,13 +91,17 @@ def get_history_overview(
     limit: int = 30,
     cfg: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """返回存储健康状态 + 按日/周/月聚合的时间轴趋势。"""
+    """返回存储健康状态 + 按日/周/月聚合的时间轴趋势 + 本周行为洞察。"""
+    min_eff = int(((cfg or {}).get("quotas") or {}).get("min_effective_focus_minutes", 10))
+    weekly = db.get_weekly_ledger(min_effective_focus_minutes=min_eff, rolling_days=7)
     return {
         "ok": True,
         "granularity": granularity,
         "storage": get_storage_stats(db, cfg=cfg),
         "timeline": _collect_timeline(db, granularity=granularity, limit=limit),
         "transport_stats": db.get_transport_stats(),
+        "weekly_insights": weekly.get("insights", {}),
+        "week_range": f"近 7 天（{weekly['week_start']} ~ {weekly['week_end']}）",
     }
 
 

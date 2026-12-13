@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -199,13 +200,23 @@ class DatabaseAnalyticsMixin:
             recent_rows = self._conn.execute(
                 """
                 SELECT id, day, vehicle_type, trip_mode, route_id, route_code, title,
-                       from_name, to_name, total_km, total_seconds, completed_at
+                       from_name, to_name, total_km, total_seconds, completed_at,
+                       goal_title, stop_logs_json
                 FROM trip_history
                 ORDER BY id DESC
                 LIMIT 12
                 """
             ).fetchall()
-            recent = [dict(r) for r in recent_rows]
+            recent = []
+            for r in recent_rows:
+                item = dict(r)
+                item["goal_title"] = str(item.get("goal_title") or "")
+                try:
+                    logs = json.loads(item.pop("stop_logs_json", "[]") or "[]")
+                    item["stop_logs"] = logs if isinstance(logs, list) else []
+                except Exception:
+                    item["stop_logs"] = []
+                recent.append(item)
 
         return {
             "by_vehicle": by_vehicle,
@@ -215,10 +226,18 @@ class DatabaseAnalyticsMixin:
             "recent_completed": recent,
         }
 
-    def get_weekly_ledger(self, ref_day: date | None = None) -> dict[str, Any]:
-        """汇总本周（周一至今）专注时长、班次里程、抵达城市、常用预设与娱乐网站排行。"""
+    def get_weekly_ledger(
+        self,
+        ref_day: date | None = None,
+        min_effective_focus_minutes: int = 10,
+        rolling_days: int | None = None,
+    ) -> dict[str, Any]:
+        """汇总本周（周一至今）或近 N 天滚动窗口的专注时长、班次里程、常用预设与 3 项行为洞察。"""
         today = ref_day or date.today()
-        week_start = today - timedelta(days=today.weekday())
+        if rolling_days and int(rolling_days) > 0:
+            week_start = today - timedelta(days=int(rolling_days) - 1)
+        else:
+            week_start = today - timedelta(days=today.weekday())
         start_str = week_start.isoformat()
         end_str = today.isoformat()
         start_ts = datetime.combine(week_start, datetime.min.time()).timestamp()
@@ -231,6 +250,7 @@ class DatabaseAnalyticsMixin:
         }
         cities: list[str] = []
         seen_cities: set[str] = set()
+        min_eff_sec = max(0.0, float(min_effective_focus_minutes) * 60.0)
 
         with self._lock:
             sess_rows = self._conn.execute(
@@ -239,16 +259,38 @@ class DatabaseAnalyticsMixin:
             ).fetchall()
             mode_totals = self._accumulate_mode_rows(sess_rows)
 
+            eff_row = self._conn.execute(
+                """
+                SELECT COUNT(*) AS total_cnt,
+                       COALESCE(SUM(CASE WHEN active_seconds >= ? THEN 1 ELSE 0 END), 0) AS eff_cnt,
+                       COALESCE(SUM(CASE WHEN active_seconds >= ? THEN active_seconds ELSE 0 END), 0) AS eff_sec
+                FROM sessions
+                WHERE day BETWEEN ? AND ? AND mode = 'focus' AND active_seconds > 0
+                """,
+                (min_eff_sec, min_eff_sec, start_str, end_str),
+            ).fetchone()
+
             trip_rows = self._conn.execute(
                 """
-                SELECT vehicle_type, trip_mode, route_id, route_code, title, from_name, to_name, total_km, total_seconds, completed_at
+                SELECT id, vehicle_type, trip_mode, route_id, route_code, title,
+                       from_name, to_name, total_km, total_seconds, completed_at,
+                       goal_title, stop_logs_json
                 FROM trip_history
                 WHERE completed_at >= ? AND completed_at < ?
                 ORDER BY completed_at ASC
                 """,
                 (start_ts, end_ts),
             ).fetchall()
-            completed_trips = [dict(r) for r in trip_rows]
+            completed_trips = []
+            for r in trip_rows:
+                tr = dict(r)
+                tr["goal_title"] = str(tr.get("goal_title") or "")
+                try:
+                    parsed_logs = json.loads(tr.pop("stop_logs_json", "[]") or "[]")
+                    tr["stop_logs"] = parsed_logs if isinstance(parsed_logs, list) else []
+                except Exception:
+                    tr["stop_logs"] = []
+                completed_trips.append(tr)
             for tr in completed_trips:
                 vt = tr["vehicle_type"]
                 if vt in by_vehicle:
@@ -313,6 +355,74 @@ class DatabaseAnalyticsMixin:
                     (start_str, end_str),
                 ).fetchall()
             ]
+            ev_rows = self._conn.execute(
+                """
+                SELECT ts, day, event_type, detail_json
+                FROM events
+                WHERE day BETWEEN ? AND ? AND event_type IN ('blocked_hit', 'start_play', 'emergency_pass')
+                ORDER BY ts DESC
+                LIMIT 500
+                """,
+                (start_str, end_str),
+            ).fetchall()
+
+        hour_counts: dict[int, int] = {}
+        emergency_passes: list[dict[str, Any]] = []
+        total_distraction_events = 0
+        for ev in ev_rows:
+            total_distraction_events += 1
+            h = datetime.fromtimestamp(float(ev["ts"])).hour
+            hour_counts[h] = hour_counts.get(h, 0) + 1
+            if ev["event_type"] == "emergency_pass":
+                try:
+                    detail = json.loads(ev["detail_json"] or "{}")
+                except Exception:
+                    detail = {}
+                emergency_passes.append(
+                    {
+                        "day": ev["day"],
+                        "ts": float(ev["ts"]),
+                        "reason": str(detail.get("reason") or ""),
+                        "target": str(detail.get("target") or ""),
+                        "minutes": int(detail.get("minutes") or 3),
+                    }
+                )
+
+        peak_hours = [
+            {
+                "hour": h,
+                "label": f"{h:02d}:00–{(h + 1) % 24:02d}:00",
+                "count": cnt,
+                "share_pct": int(round((cnt / max(1, total_distraction_events)) * 100)),
+            }
+            for h, cnt in sorted(hour_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+        ]
+
+        total_focus_sec = float(mode_totals.get("focus", 0.0))
+        eff_focus_sec = float(eff_row["eff_sec"] or 0.0) if eff_row else 0.0
+        eff_rate_pct = int(round((eff_focus_sec / total_focus_sec) * 100)) if total_focus_sec > 0 else 0
+
+        outcome_lines = [f"### 本周推进清单（{start_str} ~ {end_str}）", ""]
+        for tr in completed_trips:
+            if tr.get("goal_title"):
+                outcome_lines.append(f"- 🎯 项目目标「{tr['goal_title']}」已完成航程：{tr['title']}（{tr['total_km']} km）")
+        for t in completed_tasks:
+            outcome_lines.append(f"- [x] {t['title']}（累计专注 {round(t['completed_minutes'])} 分钟）")
+        for rf in reflections:
+            mins = max(1, int(round(float(rf["active_seconds"] or 0.0) / 60.0)))
+            outcome_lines.append(f"- {rf['day']} · {rf['title']}（{mins}m）：{rf['reflection']}")
+        if len(outcome_lines) == 2:
+            outcome_lines.append("- 本周暂无成果打卡或完成任务")
+
+        insights = {
+            "total_distraction_events": total_distraction_events,
+            "peak_distraction_hours": peak_hours,
+            "emergency_passes": emergency_passes[:20],
+            "effective_focus_sessions": int(eff_row["eff_cnt"] or 0) if eff_row else 0,
+            "total_focus_sessions": int(eff_row["total_cnt"] or 0) if eff_row else 0,
+            "effective_focus_rate_pct": eff_rate_pct,
+            "outcomes_markdown": "\n".join(outcome_lines),
+        }
 
         return {
             "week_start": start_str,
@@ -327,4 +437,5 @@ class DatabaseAnalyticsMixin:
             "entertainment_domains": ent_domains,
             "completed_tasks": completed_tasks,
             "reflections": reflections,
+            "insights": insights,
         }

@@ -167,6 +167,14 @@ class Database(DatabaseAnalyticsMixin):
                 )
             self._conn.commit()
 
+    def update_session_planned_seconds(self, session_id: int, planned_seconds: int) -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE sessions SET planned_seconds = ? WHERE id = ?",
+                (int(planned_seconds), int(session_id)),
+            )
+            self._conn.commit()
+
     def close_orphan_sessions(self, ended_at: float) -> None:
         with self._lock:
             self._conn.execute(
@@ -289,18 +297,29 @@ class Database(DatabaseAnalyticsMixin):
             )
             self._conn.commit()
 
-    def create_trip(self, trip: dict[str, Any], started_at: float) -> dict[str, Any]:
+    @staticmethod
+    def _parse_stop_logs(raw: Any) -> list[dict[str, Any]]:
+        if isinstance(raw, list):
+            return raw
+        try:
+            parsed = json.loads(raw or "[]")
+            return parsed if isinstance(parsed, list) else []
+        except Exception:
+            return []
+
+    def create_trip(self, trip: dict[str, Any], started_at: float, goal_title: str = "") -> dict[str, Any]:
         from transport import infer_route_id
 
         rid = infer_route_id(trip)
+        clean_goal = str(goal_title or trip.get("goal_title") or "").strip()[:120]
         with self._lock:
             self._conn.execute(
                 """
                 INSERT OR REPLACE INTO active_trip_state (
                     id, vehicle_type, trip_mode, route_id, route_code, title, from_name, to_name,
                     from_code, to_code, total_km, total_seconds, elapsed_seconds,
-                    cruise_speed_kmh, source, started_at
-                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+                    cruise_speed_kmh, source, started_at, goal_title, stop_logs_json
+                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, '[]')
                 """,
                 (
                     trip["vehicle_type"],
@@ -317,12 +336,16 @@ class Database(DatabaseAnalyticsMixin):
                     float(trip.get("cruise_speed_kmh", 100.0)),
                     trip.get("source", ""),
                     started_at,
+                    clean_goal,
                 ),
             )
             self._conn.commit()
             row = self._conn.execute("SELECT * FROM active_trip_state WHERE id = 1").fetchone()
         out = dict(row) if row else dict(trip)
         out["status"] = "active"
+        out["goal_title"] = clean_goal
+        out["stop_logs"] = []
+        out.pop("stop_logs_json", None)
         out["waypoints"] = list(trip.get("waypoints", []))
         out["geometry"] = list(trip.get("geometry", []))
         return out
@@ -334,9 +357,70 @@ class Database(DatabaseAnalyticsMixin):
                 return None
             meta = dict(row)
         meta["status"] = "active"
+        meta["goal_title"] = str(meta.get("goal_title") or "")
+        meta["stop_logs"] = self._parse_stop_logs(meta.pop("stop_logs_json", "[]"))
         from transport import resolve_trip_geometry
 
         return resolve_trip_geometry(meta, db=self)
+
+    def update_active_trip_goal(self, goal_title: str) -> dict[str, Any] | None:
+        clean_goal = str(goal_title or "").strip()[:120]
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE active_trip_state SET goal_title = ? WHERE id = 1",
+                (clean_goal,),
+            )
+            self._conn.commit()
+            if cur.rowcount == 0:
+                return None
+        return self.get_active_trip()
+
+    def upsert_trip_stop_log(
+        self,
+        entry: dict[str, Any],
+        *,
+        trip_history_id: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """将一轮专注的成果打卡写入在途行程或刚抵达历史行程的经停站日志（按 session_id 去重更新）。"""
+        sid = entry.get("session_id")
+        with self._lock:
+            if trip_history_id is not None:
+                row = self._conn.execute(
+                    "SELECT stop_logs_json FROM trip_history WHERE id = ?",
+                    (int(trip_history_id),),
+                ).fetchone()
+                if not row:
+                    return []
+                logs = self._parse_stop_logs(row["stop_logs_json"])
+            else:
+                row = self._conn.execute("SELECT stop_logs_json FROM active_trip_state WHERE id = 1").fetchone()
+                if not row:
+                    return []
+                logs = self._parse_stop_logs(row["stop_logs_json"])
+
+            replaced = False
+            if sid is not None:
+                for i, item in enumerate(logs):
+                    if item.get("session_id") == sid:
+                        logs[i] = dict(entry)
+                        replaced = True
+                        break
+            if not replaced:
+                logs.append(dict(entry))
+            logs = logs[-40:]
+            raw_json = json.dumps(logs, ensure_ascii=False)
+            if trip_history_id is not None:
+                self._conn.execute(
+                    "UPDATE trip_history SET stop_logs_json = ? WHERE id = ?",
+                    (raw_json, int(trip_history_id)),
+                )
+            else:
+                self._conn.execute(
+                    "UPDATE active_trip_state SET stop_logs_json = ? WHERE id = 1",
+                    (raw_json,),
+                )
+            self._conn.commit()
+            return logs
 
     def update_trip_progress(
         self,
@@ -344,19 +428,21 @@ class Database(DatabaseAnalyticsMixin):
         elapsed_seconds: float,
         status: str | None = None,
         completed_at: float | None = None,
-    ) -> None:
+    ) -> int | None:
+        completed_history_id: int | None = None
         with self._lock:
             if status == "completed":
                 row = self._conn.execute("SELECT * FROM active_trip_state WHERE id = 1").fetchone()
                 if row:
                     comp_ts = float(completed_at if completed_at is not None else time.time())
                     comp_day = date.fromtimestamp(comp_ts).isoformat()
-                    self._conn.execute(
+                    cur = self._conn.execute(
                         """
                         INSERT INTO trip_history (
                             day, vehicle_type, trip_mode, route_id, route_code, title,
-                            from_name, to_name, total_km, total_seconds, completed_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            from_name, to_name, total_km, total_seconds, completed_at,
+                            goal_title, stop_logs_json
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             comp_day,
@@ -370,8 +456,11 @@ class Database(DatabaseAnalyticsMixin):
                             float(row["total_km"]),
                             int(row["total_seconds"]),
                             comp_ts,
+                            str(row["goal_title"] or ""),
+                            str(row["stop_logs_json"] or "[]"),
                         ),
                     )
+                    completed_history_id = int(cur.lastrowid)
                 self._conn.execute("DELETE FROM active_trip_state")
             else:
                 self._conn.execute(
@@ -379,6 +468,7 @@ class Database(DatabaseAnalyticsMixin):
                     (round(elapsed_seconds, 2),),
                 )
             self._conn.commit()
+        return completed_history_id
 
     def abandon_active_trips(self, now: float | None = None) -> int:
         with self._lock:

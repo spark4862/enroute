@@ -120,7 +120,9 @@ CREATE TABLE IF NOT EXISTS active_trip_state (
     elapsed_seconds REAL NOT NULL DEFAULT 0,
     cruise_speed_kmh REAL NOT NULL DEFAULT 100,
     source TEXT NOT NULL DEFAULT '',
-    started_at REAL NOT NULL
+    started_at REAL NOT NULL,
+    goal_title TEXT NOT NULL DEFAULT '',
+    stop_logs_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS trip_history (
@@ -135,7 +137,9 @@ CREATE TABLE IF NOT EXISTS trip_history (
     to_name TEXT NOT NULL,
     total_km REAL NOT NULL,
     total_seconds INTEGER NOT NULL,
-    completed_at REAL NOT NULL
+    completed_at REAL NOT NULL,
+    goal_title TEXT NOT NULL DEFAULT '',
+    stop_logs_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE INDEX IF NOT EXISTS idx_trip_history_day ON trip_history(day);
@@ -248,6 +252,7 @@ def load_config(config_path: Path = CONFIG_PATH) -> dict[str, Any]:
         "interception_mode",
         "one_sec_delay_seconds",
         "ask_dnd_on_focus",
+        "dnd_policy",
         "dnd_shortcut_name",
         "browsers",
         "comms_apps",
@@ -258,6 +263,12 @@ def load_config(config_path: Path = CONFIG_PATH) -> dict[str, Any]:
     ):
         if key in raw:
             cfg[key] = raw[key]
+
+    if "dnd_policy" not in raw:
+        cfg["dnd_policy"] = "ask" if cfg.get("ask_dnd_on_focus", True) else "off"
+    elif cfg["dnd_policy"] not in ("auto", "ask", "off"):
+        cfg["dnd_policy"] = "ask"
+    cfg["ask_dnd_on_focus"] = cfg["dnd_policy"] == "ask"
 
     if isinstance(raw.get("quotas"), dict):
         cfg["quotas"].update(raw["quotas"])
@@ -363,6 +374,10 @@ def init_database_schema(conn: sqlite3.Connection) -> None:
         "ALTER TABLE sessions ADD COLUMN substate TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE sessions ADD COLUMN reflection TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE highway_cache ADD COLUMN last_used_at REAL NOT NULL DEFAULT 0",
+        "ALTER TABLE active_trip_state ADD COLUMN goal_title TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE active_trip_state ADD COLUMN stop_logs_json TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE trip_history ADD COLUMN goal_title TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE trip_history ADD COLUMN stop_logs_json TEXT NOT NULL DEFAULT '[]'",
     ):
         try:
             conn.execute(stmt)

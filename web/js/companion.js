@@ -110,6 +110,19 @@
     };
   }
 
+  const COOLDOWN_MICRO_ACTIONS = [
+    "起身接一杯温水，让双手和眼睛真正离开屏幕",
+    "望向 6 米外窗景或远方 20 秒，放松睫状肌",
+    "站起来慢绕双肩 10 圈、轻转颈部，释放久坐僵硬",
+    "放下手机闭眼做 4 次慢深呼吸，清空刚才的信息流残留",
+    "离开座位原地伸展背部 30 秒，让大脑重新充氧",
+  ];
+
+  function currentRecoveryCue() {
+    const idx = Math.floor(Date.now() / 60000) % COOLDOWN_MICRO_ACTIONS.length;
+    return COOLDOWN_MICRO_ACTIONS[idx];
+  }
+
   function renderFocusHud(data, els) {
     const { flightLayer, badge, title, clock, meta, bar, chips, actions } = els;
     flightLayer.classList.remove("hidden");
@@ -123,7 +136,8 @@
         : 0;
 
     const vt = trip?.vehicle_type || data.visual_theme || "flight";
-    setHtml(badge, `${LW.vehicleSvg(vt)}<span>专注中 · ${LW.escapeHtml(data.preset_name)}</span>`);
+    const modeTag = data.is_warmup ? "🌱 热身起步" : data.warmup_upgraded ? "专注中 · 心流续跑" : "专注中";
+    setHtml(badge, `${LW.vehicleSvg(vt)}<span>${modeTag} · ${LW.escapeHtml(data.preset_name)}</span>`);
     setText(title, data.title);
     setText(clock, LW.fmtClock(data.remaining_seconds));
     LW.ambient?.syncWithVehicle(vt);
@@ -131,10 +145,13 @@
     const contWorkMin = Math.floor((data.continuous_work_seconds || 0) / 60);
     const workBreakMin = data.continuous_work_break_minutes || 45;
     const workTag = workBreakMin > 0 ? ` · 连续工作 ${contWorkMin}/${workBreakMin}m` : "";
+    const goalTag = trip?.goal_title ? ` · 🎯 ${trip.goal_title}` : "";
     setText(
       meta,
-      trip
-        ? `行程进度 ${pct}%（${Math.round(trip.elapsed_seconds / 60)}/${Math.round(trip.total_seconds / 60)} 分钟）${workTag}`
+      data.is_warmup
+        ? `5 分钟热身起步中 · 到点不打断无缝切入 25 分钟心流${goalTag}`
+        : trip
+        ? `行程进度 ${pct}%（${Math.round(trip.elapsed_seconds / 60)}/${Math.round(trip.total_seconds / 60)} 分钟）${goalTag}${workTag}`
         : `本轮进度 ${pct}% · 到点自动弹出工作台${workTag}`
     );
     setWidth(bar, pct);
@@ -215,20 +232,24 @@
           : `<button type="button" class="btn primary" data-comp-action="drop_idle">回到自由休息驾驶舱</button>`
       );
     } else if (rk === "cooldown") {
+      const cue = currentRecoveryCue();
+      setText(subText, `真休息建议：${cue}`);
       setText(badge, "冷却休息（置顶）");
-      setText(title, "连续娱乐冷却中 · 工作台已置顶");
+      setText(title, "连续娱乐冷却中 · 给大脑 5 分钟恢复");
       setText(clock, LW.fmtClock(q.cooldown_remaining_seconds));
-      setText(meta, `仅可用通讯软件，满 ${LW.fmtMinutes(q.rest_cooldown_seconds)} 后自动退回自由休息并解锁娱乐（中途进 Idle 会保留冷却进度）`);
+      setText(meta, `💡 ${cue}｜满 ${LW.fmtMinutes(q.rest_cooldown_seconds)} 后自动解锁（离座 Idle 同样计入冷却）`);
       const elapsedCd = q.cooldown_elapsed_seconds ?? data.active_seconds;
       const pct = q.rest_cooldown_seconds > 0 ? Math.min(100, (elapsedCd / q.rest_cooldown_seconds) * 100) : 0;
       setWidth(bar, pct);
       const emBtn = data.strict_mode ? `<button type="button" class="btn ghost" data-comp-action="emergency_pass">紧急通行</button>` : "";
       setHtml(actions, `<button type="button" class="btn primary" data-comp-action="go_dashboard">前往驾驶舱开启专注</button>${emBtn}`);
     } else if (rk === "forced") {
+      const cue = currentRecoveryCue();
+      setText(subText, `真休息建议：${cue}`);
       setText(badge, "强制休息（置顶）");
       setText(title, "主动休息置顶中");
       setText(clock, LW.fmtClock(data.active_seconds));
-      setText(meta, "仅可用通讯软件，点击下方可取消置顶并回到驾驶舱");
+      setText(meta, `💡 ${cue}｜仅可用通讯软件，点击下方可取消置顶回到驾驶舱`);
       setWidth(bar, 0);
       setHtml(actions, `<button type="button" class="btn primary" data-comp-action="free_rest">取消置顶（回驾驶舱）</button>`);
     } else {

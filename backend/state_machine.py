@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import math
 import threading
 import time
@@ -24,9 +25,10 @@ from policy import (
     is_workbench_self_url,
 )
 from quota import compute_play_quota, validate_strict_config_update
+from reports import trigger_macos_dnd
 from storage import CONFIG_PATH, Database, load_config, save_config
 from telemetry import MAX_TELEMETRY_CHUNK_SEC, TelemetryTracker
-from transport import build_flight_trip, build_highway_trip, build_hsr_trip
+from transport import build_flight_trip, build_highway_trip, build_hsr_trip, recommend_trips
 
 FLUSH_INTERVAL_SEC = 15.0
 
@@ -67,6 +69,10 @@ class WorkbenchEngine:
         self._last_trip_flush_at: float = now
         self._persisted_session_seconds: float = 0.0
         self._last_completed_trip: dict[str, Any] | None = None
+        self._last_completed_trip_history_id: int | None = None
+        self.is_warmup: bool = False
+        self.warmup_upgraded: bool = False
+        self._last_blocked_event_ts: dict[str, float] = {}
 
         self.telemetry = TelemetryTracker(now, FLUSH_INTERVAL_SEC)
 
@@ -187,6 +193,43 @@ class WorkbenchEngine:
             "extra": extra or {},
             "ts": now_ts,
         }
+
+    def _trigger_auto_dnd_if_configured(self) -> None:
+        """若用户配置了静默自动勿扰，则在后台线程触发快捷指令，不阻塞状态切换。"""
+        if self.cfg.get("dnd_policy") != "auto" or self._now is not time.time:
+            return
+        shortcut_name = str(self.cfg.get("dnd_shortcut_name") or "专注免打扰")
+        threading.Thread(
+            target=trigger_macos_dnd,
+            args=(shortcut_name, True),
+            daemon=True,
+        ).start()
+
+    def get_last_focus_meta(self) -> dict[str, Any]:
+        """读取最近一次专注参数，供菜单栏与驾驶舱 1 秒快速发车复用。"""
+        raw = self.db.get_meta("last_focus_meta", "")
+        if raw:
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict):
+                    return parsed
+            except Exception:
+                pass
+        return {"preset_id": "coding", "title": "", "minutes": 25, "visual_theme": "flight"}
+
+    def _save_last_focus_meta(self, preset_id: str, title: str, minutes: int, visual_theme: str) -> None:
+        self.db.set_meta(
+            "last_focus_meta",
+            json.dumps(
+                {
+                    "preset_id": preset_id,
+                    "title": title,
+                    "minutes": int(minutes),
+                    "visual_theme": visual_theme,
+                },
+                ensure_ascii=False,
+            ),
+        )
 
     def _open_session(
         self,
@@ -326,13 +369,15 @@ class WorkbenchEngine:
             if trip["elapsed_seconds"] >= float(trip["total_seconds"]) - 0.01:
                 trip["elapsed_seconds"] = float(trip["total_seconds"])
                 trip["status"] = "completed"
-                self.db.update_trip_progress(trip["id"], trip["elapsed_seconds"], status="completed", completed_at=ts)
+                hist_id = self.db.update_trip_progress(trip["id"], trip["elapsed_seconds"], status="completed", completed_at=ts)
+                self._last_completed_trip_history_id = hist_id
                 self.db.log_event(
                     "trip_completed",
                     {
                         "vehicle_type": trip["vehicle_type"],
                         "route_id": trip.get("route_id", ""),
                         "title": trip["title"],
+                        "goal_title": trip.get("goal_title", ""),
                         "km": trip["total_km"],
                         "seconds": trip["total_seconds"],
                     },
@@ -348,6 +393,20 @@ class WorkbenchEngine:
         if self.active_seconds >= min(unlock_sec, max(60.0, float(self.planned_seconds))):
             self._clear_play_cooldown()
 
+        if self.is_warmup and self.planned_seconds > 0 and self.active_seconds >= self.planned_seconds:
+            # 5 分钟热身起步到点：不弹窗打断，原地无缝升级为 25 分钟心流专注
+            self.is_warmup = False
+            self.warmup_upgraded = True
+            self.planned_seconds = max(1500, self.planned_seconds + 1200)
+            if self.session_id is not None:
+                self.db.update_session_planned_seconds(self.session_id, self.planned_seconds)
+            self.db.log_event(
+                "warmup_upgraded",
+                {"title": self.title, "new_minutes": self.planned_seconds // 60},
+                ts,
+            )
+            return
+
         if self.planned_seconds > 0 and self.active_seconds >= self.planned_seconds:
             finished_sid = self.session_id
             finished_title = self.title
@@ -357,19 +416,23 @@ class WorkbenchEngine:
             earned_eligible = finished_sec >= float(min_eff_min) * 60.0
             completed_trip = self._last_completed_trip
             self._last_completed_trip = None
+            self.is_warmup = False
+            self.warmup_upgraded = False
             self._close_current_session("completed", ts)
             self._last_ended_focus = {
                 "session_id": finished_sid,
                 "title": finished_title,
                 "seconds": round(finished_sec, 1),
                 "earned_eligible": earned_eligible,
+                "completed_trip_history_id": self._last_completed_trip_history_id if completed_trip else None,
             }
             self.db.log_event("focus_completed", {"title": finished_title, "minutes": finished_min}, ts)
             self._open_session("rest", None, None, "自由休息中", self.visual_theme, 0, ts, rest_kind="free")
             if completed_trip:
+                goal_line = f"项目目标：{completed_trip['goal_title']}\n" if completed_trip.get("goal_title") else ""
                 msg = (
                     f"已完成「{finished_title}」（{finished_min} 分钟）！\n"
-                    f"旅途【{completed_trip['title']}】已正点抵达，里程 +{completed_trip['total_km']} km 已计入护照。"
+                    f"{goal_line}旅途【{completed_trip['title']}】已正点抵达，里程 +{completed_trip['total_km']} km 已计入护照。"
                 )
             elif self.active_trip:
                 rem_m = max(1, int(math.ceil((self.active_trip["total_seconds"] - self.active_trip["elapsed_seconds"]) / 60.0)))
@@ -394,6 +457,8 @@ class WorkbenchEngine:
                     "trip": (
                         {
                             "title": completed_trip["title"],
+                            "goal_title": completed_trip.get("goal_title", ""),
+                            "stop_logs": completed_trip.get("stop_logs", []),
                             "vehicle_type": completed_trip["vehicle_type"],
                             "total_km": completed_trip["total_km"],
                         }
@@ -479,8 +544,14 @@ class WorkbenchEngine:
     def _resolve_trip_for_focus(self, mins: int, visual_theme: str, trip_spec: dict[str, Any] | None, ts: float) -> tuple[bool, str, int]:
         """创建或续接真实交通旅途。更换未完成旅途时自动作废旧旅途（不计里程）。"""
         spec = trip_spec or {}
+        goal_title = str(spec.get("goal_title") or "").strip()[:120]
         if (bool(spec.get("continue_trip", False)) or trip_spec is None) and self.active_trip is not None:
             trip = self.active_trip
+            if goal_title and goal_title != trip.get("goal_title", ""):
+                updated = self.db.update_active_trip_goal(goal_title)
+                if updated is not None:
+                    self.active_trip = updated
+                    trip = updated
             rem_sec = max(60.0, float(trip["total_seconds"]) - float(trip["elapsed_seconds"]))
             if trip.get("trip_mode") == "fixed":
                 mins = min(mins, max(1, int(math.ceil(rem_sec / 60.0))))
@@ -518,7 +589,7 @@ class WorkbenchEngine:
 
         if trip_data["trip_mode"] == "fixed":
             mins = min(mins, max(1, int(math.ceil(float(trip_data["total_seconds"]) / 60.0))))
-        self.active_trip = self.db.create_trip(trip_data, ts)
+        self.active_trip = self.db.create_trip(trip_data, ts, goal_title=goal_title)
         return True, "", mins
 
     def start_focus(
@@ -529,6 +600,7 @@ class WorkbenchEngine:
         task_id: int | None = None,
         visual_theme: str = "flight",
         trip_spec: dict[str, Any] | None = None,
+        is_warmup: bool = False,
         now: float | None = None,
     ) -> tuple[bool, str]:
         with self._lock:
@@ -556,19 +628,135 @@ class WorkbenchEngine:
             theme = self.active_trip["vehicle_type"] if self.active_trip else "flight"
             self._close_current_session("switched", ts)
             self._last_completed_trip = None
+            self._last_completed_trip_history_id = None
             self.paused_before_idle = None
+            self.is_warmup = bool(is_warmup)
+            self.warmup_upgraded = False
             self._open_session("focus", preset_id, task_id, clean_title, theme, adjusted_mins * 60, ts)
+            self._save_last_focus_meta(preset_id, clean_title, 25 if is_warmup else adjusted_mins, theme)
             self.db.log_event(
                 "start_focus",
                 {
                     "preset_id": preset_id,
                     "title": clean_title,
                     "minutes": adjusted_mins,
+                    "warmup": bool(is_warmup),
                     "trip_title": self.active_trip["title"] if self.active_trip else "",
+                    "goal_title": self.active_trip.get("goal_title", "") if self.active_trip else "",
                 },
                 ts,
             )
+            self._trigger_auto_dnd_if_configured()
+            if is_warmup:
+                return True, f"已开启 5 分钟热身起步：{clean_title}（到点无缝续跑）"
             return True, f"已进入专注模式：{clean_title}（{adjusted_mins} 分钟）"
+
+    def start_quick_focus(
+        self,
+        minutes: int = 25,
+        *,
+        warmup: bool = False,
+        preset_id: str | None = None,
+        title: str | None = None,
+        goal_title: str | None = None,
+        now: float | None = None,
+    ) -> tuple[bool, str]:
+        """1 秒快速发车：沿用上次预设与在途行程（或自动匹配推荐班次），支持 5 分钟热身无缝续跑。"""
+        with self._lock:
+            last = self.get_last_focus_meta()
+            focus_presets = [p for p in self.cfg.get("presets", []) if p.get("mode_scope") == "focus"]
+            valid_ids = {p["id"] for p in focus_presets}
+            chosen_preset = preset_id if preset_id in valid_ids else (
+                last.get("preset_id") if last.get("preset_id") in valid_ids else (focus_presets[0]["id"] if focus_presets else "coding")
+            )
+
+            todo_tasks = self.db.list_tasks(include_done=False)
+            chosen_task_id: int | None = None
+            chosen_title = (title or "").strip()
+            if not chosen_title:
+                if last.get("title"):
+                    chosen_title = str(last["title"]).strip()
+                elif todo_tasks:
+                    chosen_title = str(todo_tasks[0]["title"]).strip()
+                    chosen_task_id = int(todo_tasks[0]["id"])
+                else:
+                    chosen_title = "5 分钟热身专注" if warmup else "快速专注"
+
+            target_mins = 5 if warmup else max(1, min(240, int(minutes or last.get("minutes") or 25)))
+            clean_goal = (goal_title or "").strip()[:120]
+
+            if self.active_trip is not None:
+                trip_spec: dict[str, Any] = {"continue_trip": True}
+                if clean_goal:
+                    trip_spec["goal_title"] = clean_goal
+                vt = self.active_trip["vehicle_type"]
+            else:
+                recs = recommend_trips(25 if warmup else target_mins, db=self.db)
+                if recs:
+                    pick = recs[0]
+                    vt = pick["vehicle_type"]
+                    trip_spec = dict(pick.get("trip_spec") or {"vehicle_type": vt})
+                else:
+                    vt = str(last.get("visual_theme") or "flight")
+                    trip_spec = {"vehicle_type": vt}
+                if clean_goal:
+                    trip_spec["goal_title"] = clean_goal
+
+            return self.start_focus(
+                preset_id=chosen_preset,
+                title=chosen_title,
+                duration_minutes=target_mins,
+                task_id=chosen_task_id,
+                visual_theme=vt,
+                trip_spec=trip_spec,
+                is_warmup=warmup,
+                now=now,
+            )
+
+    def update_active_trip_goal(self, goal_title: str) -> tuple[bool, str]:
+        """为当前在途行程绑定或修改现实项目目标。"""
+        with self._lock:
+            if self.active_trip is None:
+                return False, "当前没有在途行程可绑定项目目标"
+            updated = self.db.update_active_trip_goal(goal_title)
+            if updated is None:
+                return False, "更新在途行程目标失败"
+            self.active_trip = updated
+            clean = updated.get("goal_title", "")
+            return True, f"已绑定项目目标：{clean}" if clean else "已清除在途行程的项目目标"
+
+    def save_session_reflection(self, session_id: int, reflection: str) -> dict[str, Any] | None:
+        """保存专注成果打卡，并自动同步记录到在途或刚抵达航旅的经停站日志。"""
+        with self._lock:
+            updated_sess = self.db.update_session_reflection(session_id, reflection)
+            if not updated_sess:
+                return None
+            clean_refl = str(updated_sess.get("reflection") or "").strip()
+            if not clean_refl:
+                return updated_sess
+
+            ts = self._now()
+            entry = {
+                "session_id": int(session_id),
+                "day": str(updated_sess.get("day") or date.fromtimestamp(ts).isoformat()),
+                "ts": ts,
+                "title": str(updated_sess.get("title") or ""),
+                "reflection": clean_refl,
+                "minutes": max(1, int(round(float(updated_sess.get("active_seconds") or 0.0) / 60.0))),
+            }
+            hist_id = None
+            if (
+                self._last_ended_focus
+                and self._last_ended_focus.get("session_id") == int(session_id)
+                and self._last_ended_focus.get("completed_trip_history_id")
+            ):
+                hist_id = int(self._last_ended_focus["completed_trip_history_id"])
+            if hist_id is not None:
+                self.db.upsert_trip_stop_log(entry, trip_history_id=hist_id)
+            elif self.active_trip is not None:
+                logs = self.db.upsert_trip_stop_log(entry)
+                self.active_trip["stop_logs"] = logs
+            return updated_sess
 
     def start_play(
         self,
@@ -648,6 +836,8 @@ class WorkbenchEngine:
                     "earned_eligible": self.active_seconds >= float(min_eff_min) * 60.0,
                 }
             self._lock_play_if_left_early("已达到连续娱乐上限")
+            self.is_warmup = False
+            self.warmup_upgraded = False
             self._close_current_session("ended_early", ts)
             self.paused_before_idle = None
             target_kind, cooldown_sec, title = self._next_rest_target()
@@ -862,6 +1052,10 @@ class WorkbenchEngine:
                         ts=ts,
                     )
                 if actually_blocked:
+                    target_key = f"web:{domain or url}"
+                    if ts - self._last_blocked_event_ts.get(target_key, 0.0) >= 10.0:
+                        self._last_blocked_event_ts[target_key] = ts
+                        self.db.log_event("blocked_hit", {"kind": "website", "target": domain or url}, ts)
                     self.telemetry.set_block_notice(domain or url, "website", verdict["reason"], ts)
                 return verdict
 
@@ -879,6 +1073,10 @@ class WorkbenchEngine:
                         ts=ts,
                     )
                 if blocked:
+                    target_key = f"app:{app_name.lower()}"
+                    if ts - self._last_blocked_event_ts.get(target_key, 0.0) >= 10.0:
+                        self._last_blocked_event_ts[target_key] = ts
+                        self.db.log_event("blocked_hit", {"kind": "app", "target": app_name}, ts)
                     self.telemetry.set_block_notice(app_name, "app", verdict["reason"], ts)
                 return verdict
 
@@ -921,6 +1119,7 @@ class WorkbenchEngine:
                 "interception_mode",
                 "one_sec_delay_seconds",
                 "ask_dnd_on_focus",
+                "dnd_policy",
                 "dnd_shortcut_name",
                 "browsers",
                 "comms_apps",
@@ -934,6 +1133,14 @@ class WorkbenchEngine:
                     merged[key] = new_cfg[key]
             if merged.get("interception_mode") not in ("standard", "one_sec"):
                 merged["interception_mode"] = "standard"
+            if "dnd_policy" in new_cfg:
+                pol = str(new_cfg["dnd_policy"])
+                merged["dnd_policy"] = pol if pol in ("auto", "ask", "off") else "ask"
+                merged["ask_dnd_on_focus"] = merged["dnd_policy"] == "ask"
+            elif "ask_dnd_on_focus" in new_cfg:
+                merged["dnd_policy"] = "ask" if bool(new_cfg["ask_dnd_on_focus"]) else "off"
+            elif merged.get("dnd_policy") not in ("auto", "ask", "off"):
+                merged["dnd_policy"] = "ask" if merged.get("ask_dnd_on_focus", True) else "off"
             merged["one_sec_delay_seconds"] = max(3, min(30, int(merged.get("one_sec_delay_seconds", 8))))
             for p in merged.get("presets", []):
                 legacy = p.get("rule_type", "whitelist")

@@ -28,6 +28,15 @@ def build_policy_payload(eng: WorkbenchEngine, ts: float) -> dict[str, Any]:
     em_active = eng._is_emergency_active(ts)
     em_rem = max(0, int(round(eng.emergency_pass_until - ts))) if em_active else 0
 
+    day = date.fromtimestamp(ts).isoformat()
+    totals = eng.db.day_mode_totals(day)
+    unsaved = max(0.0, eng.active_seconds - eng._persisted_session_seconds) if day == eng.current_day else 0.0
+    today_focus_sec = totals["focus"] + (unsaved if eng.mode == "focus" else 0.0)
+    q_cfg = eng._quotas()
+    daily_goal_sec = float(q_cfg.get("daily_focus_goal_minutes", 240)) * 60.0
+    quota = eng.get_play_quota(ts)
+    dnd_policy = str(eng.cfg.get("dnd_policy") or ("ask" if eng.cfg.get("ask_dnd_on_focus", True) else "off"))
+
     return {
         "mode": eng.mode,
         "rest_kind": eng.rest_kind,
@@ -38,15 +47,24 @@ def build_policy_payload(eng: WorkbenchEngine, ts: float) -> dict[str, Any]:
         "planned_seconds": eng.planned_seconds,
         "active_seconds": int(round(eng.active_seconds)),
         "remaining_seconds": remaining,
+        "is_warmup": bool(eng.is_warmup),
+        "warmup_upgraded": bool(eng.warmup_upgraded),
         "trip_done_km": trip_done_km,
         "passport_km": round(passport_km, 1),
         "accumulated_km": round(passport_km + trip_done_km, 1),
+        "active_trip_title": eng.active_trip["title"] if eng.active_trip else "",
+        "active_trip_goal": eng.active_trip.get("goal_title", "") if eng.active_trip else "",
+        "today_focus_seconds": int(round(today_focus_sec)),
+        "daily_goal_seconds": int(round(daily_goal_sec)),
+        "play_remaining_seconds": int(round(quota.get("remaining_seconds", 0.0))),
+        "can_resume_idle": bool(eng.mode == "rest" and eng.rest_kind == "idle" and (eng.paused_before_idle or {}).get("mode") == "focus"),
         "play_locked": eng.play_locked,
         "strict_mode": bool(eng.cfg.get("strict_mode")),
         "strict_locked_now": eng.is_strict_locked(),
         "interception_mode": str(eng.cfg.get("interception_mode", "standard")),
         "one_sec_delay_seconds": int(eng.cfg.get("one_sec_delay_seconds", 8)),
-        "ask_dnd_on_focus": bool(eng.cfg.get("ask_dnd_on_focus", True)),
+        "ask_dnd_on_focus": dnd_policy == "ask",
+        "dnd_policy": dnd_policy,
         "dnd_shortcut_name": str(eng.cfg.get("dnd_shortcut_name", "专注免打扰")),
         "emergency_pass_active": em_active,
         "emergency_pass_remaining_seconds": em_rem,
@@ -110,13 +128,17 @@ def build_dashboard_payload(eng: WorkbenchEngine, ts: float) -> dict[str, Any]:
         "planned_seconds": eng.planned_seconds,
         "active_seconds": round(eng.active_seconds, 1),
         "remaining_seconds": remaining,
+        "is_warmup": bool(eng.is_warmup),
+        "warmup_upgraded": bool(eng.warmup_upgraded),
+        "last_focus_meta": eng.get_last_focus_meta(),
         "paused_before_idle": eng.paused_before_idle,
         "play_quota": quota,
         "strict_mode": bool(eng.cfg.get("strict_mode")),
         "strict_locked_now": eng.is_strict_locked(),
         "interception_mode": str(eng.cfg.get("interception_mode", "standard")),
         "one_sec_delay_seconds": int(eng.cfg.get("one_sec_delay_seconds", 8)),
-        "ask_dnd_on_focus": bool(eng.cfg.get("ask_dnd_on_focus", True)),
+        "ask_dnd_on_focus": str(eng.cfg.get("dnd_policy") or ("ask" if eng.cfg.get("ask_dnd_on_focus", True) else "off")) == "ask",
+        "dnd_policy": str(eng.cfg.get("dnd_policy") or ("ask" if eng.cfg.get("ask_dnd_on_focus", True) else "off")),
         "dnd_shortcut_name": str(eng.cfg.get("dnd_shortcut_name", "专注免打扰")),
         "continuous_work_seconds": round(eng.continuous_work_seconds, 1),
         "continuous_work_break_minutes": int(q_cfg.get("continuous_work_break_minutes", 45)),

@@ -56,9 +56,12 @@ def format_weekly_markdown(ledger: dict[str, Any], cfg: dict[str, Any]) -> str:
     if ledger["completed_trips"]:
         icons = {"flight": "✈️", "hsr": "🚄", "highway": "🚗"}
         for tr in ledger["completed_trips"]:
+            goal_tag = f" · 🎯 {tr['goal_title']}" if tr.get("goal_title") else ""
             lines.append(
-                f"- {icons.get(tr['vehicle_type'], '')} {tr['title']}（{tr['total_km']} km · {fmt_min_str(tr['total_seconds'])}）"
+                f"- {icons.get(tr['vehicle_type'], '')} {tr['title']}{goal_tag}（{tr['total_km']} km · {fmt_min_str(tr['total_seconds'])}）"
             )
+            for stop in tr.get("stop_logs") or []:
+                lines.append(f"  - 经停打卡 {stop.get('day', '')} · {stop.get('title', '')}：{stop.get('reflection', '')}")
     else:
         lines.append("- 暂无完成班次")
 
@@ -71,6 +74,27 @@ def format_weekly_markdown(ledger: dict[str, Any], cfg: dict[str, Any]) -> str:
         lines.extend(["", "## 七、本周专注成果打卡"])
         for rf in ledger["reflections"]:
             lines.append(f"- {rf['day']} · {rf['title']}（{fmt_min_str(rf['active_seconds'])}）：{rf['reflection']}")
+
+    insights = ledger.get("insights") or {}
+    if insights:
+        lines.extend(["", "## 八、本周行为洞察"])
+        lines.append(
+            f"- 有效专注占比：**{insights.get('effective_focus_rate_pct', 0)}%**"
+            f"（达标 {insights.get('effective_focus_sessions', 0)} / {insights.get('total_focus_sessions', 0)} 轮）"
+        )
+        peaks = insights.get("peak_distraction_hours") or []
+        if peaks:
+            peak_text = "、".join(f"{p['label']}（{p['count']} 次，{p['share_pct']}%）" for p in peaks)
+            lines.append(f"- 高危分心/娱乐时段：{peak_text}")
+        else:
+            lines.append("- 高危分心/娱乐时段：本周暂无破戒或娱乐申请记录")
+
+        em_list = insights.get("emergency_passes") or []
+        if em_list:
+            lines.append(f"- 严格锁紧急通行回放（共 {len(em_list)} 次）：")
+            for em in em_list:
+                target_tag = f" [{em['target']}]" if em.get("target") else ""
+                lines.append(f"  - {em['day']}{target_tag}：{em['reason']}")
 
     lines.append("")
     return "\n".join(lines)

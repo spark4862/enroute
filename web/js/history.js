@@ -5,6 +5,7 @@
   let granularity = "day";
   let usageKind = "day";
   let logOffset = 0;
+  let lastWeeklyOutcomesMd = "";
   const LOG_LIMIT = 20;
 
   function fmtBytes(bytes) {
@@ -107,8 +108,61 @@
       .join("");
   }
 
+  function renderWeeklyInsights(insights, weekRange) {
+    const ins = insights || {};
+    lastWeeklyOutcomesMd = ins.outcomes_markdown || "";
+    const wkEl = document.getElementById("insightWeekChip");
+    if (wkEl && weekRange) wkEl.textContent = weekRange;
+
+    const peakEl = document.getElementById("insightPeakHours");
+    if (peakEl) {
+      const peaks = ins.peak_distraction_hours || [];
+      peakEl.innerHTML = peaks.length
+        ? peaks
+            .map(
+              (p) =>
+                `<div class="insight-row"><strong>${LW.escapeHtml(p.label)}</strong><span class="muted">${p.count} 次 · 占 ${p.share_pct}%</span></div>`
+            )
+            .join("")
+        : `<div class="muted">本周暂无被拦截或娱乐申请记录，节律非常稳健。</div>`;
+    }
+
+    const emList = ins.emergency_passes || [];
+    const emCntEl = document.getElementById("insightEmergencyCount");
+    if (emCntEl) emCntEl.textContent = `${emList.length} 次`;
+    const emEl = document.getElementById("insightEmergencyList");
+    if (emEl) {
+      emEl.innerHTML = emList.length
+        ? emList
+            .slice(0, 5)
+            .map(
+              (e) =>
+                `<div class="insight-row"><span>${LW.escapeHtml(e.day)} ${LW.escapeHtml(e.reason)}</span><span class="muted">${LW.escapeHtml(e.target || `${e.minutes}m`)}</span></div>`
+            )
+            .join("")
+        : `<div class="muted">本周零次紧急通行，严格锁边界稳固。</div>`;
+    }
+
+    const effEl = document.getElementById("insightEffRate");
+    if (effEl) effEl.textContent = `${ins.effective_focus_rate_pct ?? 0}%`;
+    const outEl = document.getElementById("insightOutcomesPreview");
+    if (outEl) {
+      const lines = (ins.outcomes_markdown || "")
+        .split("\n")
+        .filter((l) => l.startsWith("- "))
+        .slice(0, 4);
+      const summaryLine = `<div class="muted">达标专注 ${ins.effective_focus_sessions ?? 0} / ${ins.total_focus_sessions ?? 0} 轮（占比 ${ins.effective_focus_rate_pct ?? 0}%）</div>`;
+      outEl.innerHTML =
+        summaryLine +
+        (lines.length
+          ? lines.map((l) => `<div class="insight-row"><span>${LW.escapeHtml(l.slice(2))}</span></div>`).join("")
+          : `<div class="muted">完成专注后填一句成果打卡，将自动汇总为本周推进清单。</div>`);
+    }
+  }
+
   async function loadOverview() {
     const res = await LW.api(`/api/history/overview?granularity=${encodeURIComponent(granularity)}&limit=24`);
+    renderWeeklyInsights(res.weekly_insights, res.week_range);
     renderStorage(res.storage);
     renderTimeline(res.timeline);
   }
@@ -312,6 +366,19 @@
         );
       } catch (err) {
         LW.showToast(err.message);
+      }
+    });
+
+    document.getElementById("btnCopyWeeklyOutcomes")?.addEventListener("click", async () => {
+      if (!lastWeeklyOutcomesMd) {
+        LW.showToast("暂无本周推进清单可复制");
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(lastWeeklyOutcomesMd);
+        LW.showToast("本周推进清单 Markdown 已复制到剪贴板", "info");
+      } catch {
+        LW.showToast("复制失败，可在今日工作台打开周账本查看", "warn");
       }
     });
 

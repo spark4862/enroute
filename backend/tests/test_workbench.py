@@ -1022,6 +1022,133 @@ class TestWorkbenchHTTPAPI(unittest.TestCase):
             eng.shutdown()
             db.close()
 
+    def test_quick_focus_warmup_seamless_upgrade_trip_goal_stop_logs_and_weekly_insights(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            db = Database(root / "wb.db")
+            clock = FakeClock(1_796_620_000.0)
+            eng = WorkbenchEngine(db, config_path=root / "cfg.json", now_fn=clock)
+
+            # 1) 勿扰策略 auto / ask / off 持久化与向后兼容
+            eng.update_config({"dnd_policy": "auto"})
+            self.assertEqual(eng.cfg["dnd_policy"], "auto")
+            self.assertFalse(eng.cfg["ask_dnd_on_focus"])
+            reloaded = load_config(root / "cfg.json")
+            self.assertEqual(reloaded["dnd_policy"], "auto")
+
+            # 2) 5 分钟热身起步：到点不打断，原地无缝升级为 25 分钟心流
+            ok_w, _ = eng.start_quick_focus(
+                minutes=5,
+                warmup=True,
+                title="搭建测试框架",
+                goal_title="交付 v2.0 核心里程碑",
+            )
+            self.assertTrue(ok_w)
+            self.assertEqual(eng.mode, "focus")
+            self.assertTrue(eng.is_warmup)
+            self.assertEqual(eng.planned_seconds, 300)
+            self.assertIsNotNone(eng.active_trip)
+            self.assertEqual(eng.active_trip["goal_title"], "交付 v2.0 核心里程碑")
+
+            for _ in range(30):  # 走完 5 分钟热身
+                clock.advance(10)
+                eng.tick()
+            self.assertEqual(eng.mode, "focus")
+            self.assertFalse(eng.is_warmup)
+            self.assertTrue(eng.warmup_upgraded)
+            self.assertEqual(eng.planned_seconds, 1500)
+
+            # 3) 中途记录违规拦截与成果打卡，并同步沉淀到在途航旅经停站日志
+            eng.record_telemetry(url="https://www.bilibili.com/video/1", seconds=0, blocked=True, source="extension")
+            sid_w = eng.session_id
+            for _ in range(60):  # 再专注 10 分钟（共 15 分钟达有效门槛）
+                clock.advance(10)
+                eng.tick()
+            eng.stop_to_standby()
+            eng.save_session_reflection(sid_w, "完成热身并写出核心状态机")
+            self.assertIsNotNone(eng.active_trip)
+            self.assertTrue(any("核心状态机" in s["reflection"] for s in eng.active_trip["stop_logs"]))
+
+            # 4) 更新在途目标并用 1 秒快速发车续跑直到抵达，验证 goal_title 与 stop_logs 完整落入 trip_history
+            ok_g, _ = eng.update_active_trip_goal("交付 v2.0 完整闭环")
+            self.assertTrue(ok_g)
+            self.assertEqual(eng.active_trip["goal_title"], "交付 v2.0 完整闭环")
+
+            ok_q, _ = eng.start_quick_focus(minutes=60, warmup=False)
+            self.assertTrue(ok_q)
+            self.assertEqual(eng.title, "搭建测试框架")
+            for _ in range(400):
+                if eng.mode != "focus":
+                    break
+                clock.advance(10)
+                eng.tick()
+            self.assertEqual(eng.mode, "rest")
+            recent = db.get_transport_stats()["recent_completed"]
+            self.assertTrue(recent)
+            self.assertEqual(recent[0]["goal_title"], "交付 v2.0 完整闭环")
+            self.assertTrue(any("核心状态机" in s["reflection"] for s in recent[0]["stop_logs"]))
+
+            # 5) 严格锁紧急通行 + 周度 3 项行为洞察 + 菜单栏策略摘要字段
+            eng.update_config({"strict_mode": True})
+            ok_em, _ = eng.request_emergency_pass("收发双因素验证码", target="auth.example.com")
+            self.assertTrue(ok_em)
+            pol = eng.get_policy()
+            self.assertGreater(pol["today_focus_seconds"], 0)
+            self.assertIn("play_remaining_seconds", pol)
+            self.assertIn("daily_goal_seconds", pol)
+
+            ledger = db.get_weekly_ledger(ref_day=date.fromtimestamp(clock()), min_effective_focus_minutes=10)
+            ins = ledger["insights"]
+            self.assertGreaterEqual(ins["total_distraction_events"], 2)
+            self.assertTrue(ins["peak_distraction_hours"])
+            self.assertTrue(any("双因素验证码" in e["reason"] for e in ins["emergency_passes"]))
+            self.assertGreater(ins["effective_focus_rate_pct"], 0)
+            self.assertIn("交付 v2.0 完整闭环", ins["outcomes_markdown"])
+
+            eng.shutdown()
+            db.close()
+
+            # 6) HTTP 端点联调：/api/mode/quick-focus, /api/transport/goal, /api/history/overview, /api/reports/weekly
+            srv = WorkbenchServer(host="127.0.0.1", port=0, db_path=root / "http.db", config_path=root / "http_cfg.json")
+            srv.start_background()
+            base = f"http://127.0.0.1:{srv.port}"
+            opener = urllib.request.build_opener()
+            opener.addheaders = [("X-Workbench-Secret", srv.secret)]
+            try:
+                req = urllib.request.Request(
+                    f"{base}/api/mode/quick-focus",
+                    data=json.dumps({"minutes": 5, "warmup": True, "goal_title": "HTTP 目标测试"}).encode(),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with opener.open(req) as r:
+                    qf = json.loads(r.read())
+                    self.assertTrue(qf["ok"])
+                    self.assertTrue(qf["status"]["is_warmup"])
+                    self.assertEqual(qf["status"]["active_trip"]["goal_title"], "HTTP 目标测试")
+
+                req_g = urllib.request.Request(
+                    f"{base}/api/transport/goal",
+                    data=json.dumps({"goal_title": "HTTP 更新后目标"}).encode(),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with opener.open(req_g) as r:
+                    ug = json.loads(r.read())
+                    self.assertTrue(ug["ok"])
+                    self.assertEqual(ug["status"]["active_trip"]["goal_title"], "HTTP 更新后目标")
+
+                with opener.open(f"{base}/api/history/overview") as r:
+                    ov = json.loads(r.read())
+                    self.assertIn("weekly_insights", ov)
+                    self.assertIn("outcomes_markdown", ov["weekly_insights"])
+
+                with opener.open(f"{base}/api/reports/weekly") as r:
+                    wk = json.loads(r.read())
+                    self.assertIn("八、本周行为洞察", wk["markdown"])
+            finally:
+                srv.stop()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

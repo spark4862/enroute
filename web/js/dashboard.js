@@ -47,10 +47,15 @@
       const tr = data.active_trip;
       const pct = Math.min(100, Math.round((tr.elapsed_seconds / Math.max(1, tr.total_seconds)) * 100));
       const doneKm = Math.round(tr.total_km * (tr.elapsed_seconds / Math.max(1, tr.total_seconds)) * 10) / 10;
+      const goalTag = tr.goal_title ? ` · 🎯 ${tr.goal_title}` : "";
+      const stopCnt = Array.isArray(tr.stop_logs) ? tr.stop_logs.length : 0;
+      const stopTag = stopCnt > 0 ? ` · 已记 ${stopCnt} 条经停成果` : "";
       relayStrip.classList.remove("hidden");
-      document.getElementById("relayTitle").textContent = `在途未完旅途 · ${tr.title}`;
+      document.getElementById("relayTitle").textContent = `在途未完旅途 · ${tr.title}${goalTag}`;
       document.getElementById("relayMeta").textContent =
-        `已前进 ${LW.fmtMinutes(tr.elapsed_seconds)} / ${LW.fmtMinutes(tr.total_seconds)}（${pct}% · ${doneKm}/${tr.total_km} km），抵达终点后计入护照；直接更换新旅途不计里程`;
+        `已前进 ${LW.fmtMinutes(tr.elapsed_seconds)} / ${LW.fmtMinutes(tr.total_seconds)}（${pct}% · ${doneKm}/${tr.total_km} km${stopTag}），抵达终点后计入护照`;
+      const goalBtn = document.getElementById("btnEditTripGoal");
+      if (goalBtn) goalBtn.textContent = tr.goal_title ? "修改目标" : "绑定项目目标";
     } else {
       relayStrip.classList.add("hidden");
     }
@@ -112,12 +117,17 @@
 
   function renderSessions(data) {
     const ul = document.getElementById("sessionList");
-    const trips = (data.transport_stats?.recent_completed || []).slice(0, 4).map((tr) => `
+    const trips = (data.transport_stats?.recent_completed || []).slice(0, 4).map((tr) => {
+      const goalTag = tr.goal_title ? ` · 🎯 ${LW.escapeHtml(tr.goal_title)}` : "";
+      const stops = Array.isArray(tr.stop_logs) ? tr.stop_logs : [];
+      const stopTag = stops.length ? ` · ${stops.length} 条经停成果` : "";
+      return `
       <li class="session-item">
-        <span style="display:inline-flex;align-items:center;gap:6px;">${LW.vehicleSvg(tr.vehicle_type)}<strong>抵达</strong> · ${LW.escapeHtml(tr.title)}</span>
+        <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">${LW.vehicleSvg(tr.vehicle_type)}<strong>抵达</strong> · ${LW.escapeHtml(tr.title)}${goalTag}${stopTag}</span>
         <span class="muted">${tr.total_km} km · ${LW.fmtMinutes(tr.total_seconds)}</span>
       </li>
-    `);
+    `;
+    });
     const sess = (data.sessions || [])
       .filter((s) => s.active_seconds >= 5 || s.status === "active")
       .slice(0, 6)
@@ -235,6 +245,39 @@
         document.getElementById("focusTitleInput").focus();
         LW.showToast(`已选中任务「${t.title}」，已为你推荐最匹配班次`, "info");
       }
+    });
+
+    document.getElementById("btnEditTripGoal")?.addEventListener("click", () => {
+      const tr = state.data?.active_trip;
+      if (!tr) return;
+      LW.showModal({
+        badge: "航旅项目目标",
+        title: `为【${tr.title}】绑定现实目标`,
+        bodyHtml: `
+          <p style="margin:0 0 8px;">绑定后，本趟行程每轮专注的一句话成果打卡都会沉淀为经停站日志。</p>
+          <input type="text" class="reflection-box" id="modalTripGoalInput" value="${LW.escapeHtml(tr.goal_title || "")}" placeholder="例如：完成毕业论文第三章 / 上线支付模块 v2" maxlength="120" />
+        `,
+        actions: [
+          { label: "取消", className: "btn secondary" },
+          {
+            label: "保存项目目标",
+            className: "btn primary",
+            onClick: async () => {
+              const val = document.getElementById("modalTripGoalInput")?.value?.trim() || "";
+              try {
+                const res = await LW.api("/api/transport/goal", {
+                  method: "POST",
+                  body: JSON.stringify({ goal_title: val }),
+                });
+                renderAllFn(res.status);
+                LW.showToast(res.message, "info");
+              } catch (err) {
+                LW.showToast(err.message);
+              }
+            },
+          },
+        ],
+      });
     });
 
     document.getElementById("btnUseRelay")?.addEventListener("click", () => {
