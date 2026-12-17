@@ -4,6 +4,8 @@
   const LW = (window.LW = window.LW || {});
   const state = LW.state;
   let atlasRegion = "all";
+  let isDraggingTask = false;
+  let draggingTaskId = null;
 
   function renderHubAtlas(data) {
     const atlas = data.hub_atlas;
@@ -62,6 +64,7 @@
   }
 
   function renderTasks(data) {
+    if (isDraggingTask) return;
     const list = document.getElementById("taskList");
     const tasks = data.tasks || [];
     document.getElementById("taskCountChip").textContent = `${tasks.filter((t) => t.status === "todo").length} 项待办`;
@@ -74,8 +77,9 @@
         const done = t.status === "done";
         const preset = data.presets.find((p) => p.id === t.preset_id);
         return `
-          <li class="task-item ${done ? "done" : ""}" data-task-id="${t.id}">
+          <li class="task-item ${done ? "done" : ""}" data-task-id="${t.id}" data-task-status="${t.status}" draggable="true">
             <div class="task-left">
+              <span class="task-drag-handle" title="拖动调整顺序" aria-hidden="true">⋮⋮</span>
               <input type="checkbox" ${done ? "checked" : ""} data-task-action="toggle" data-next-done="${!done}" />
               <div>
                 <div class="task-title">${LW.escapeHtml(t.title)}</div>
@@ -87,6 +91,45 @@
               <button type="button" class="btn danger-ghost small" data-task-action="delete">删</button>
             </div>
           </li>
+        `;
+      })
+      .join("");
+  }
+
+  function renderRecentBlocks(data) {
+    const wrap = document.getElementById("recentBlockList");
+    const chip = document.getElementById("recentBlockCountChip");
+    if (!wrap) return;
+    const blocks = data.recent_blocks || [];
+    if (chip) chip.textContent = `${blocks.length} 条`;
+    if (!blocks.length) {
+      wrap.innerHTML = `<div class="muted">暂无拦截记录（当桌面弹窗、软件或网页被拦截时，这里会立即记下名称、动作与原因）。</div>`;
+      return;
+    }
+    const actionMap = { hide: "已隐藏", force_quit: "已强退", redirect: "已拦截跳转" };
+    const sourceMap = { host: "macOS宿主", extension: "浏览器扩展", safari: "Safari" };
+    const canQuickAllow = data.mode === "focus" && !data.strict_locked_now;
+    wrap.innerHTML = blocks
+      .slice(0, 12)
+      .map((b) => {
+        const tStr = b.ts ? new Date(b.ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "--:--";
+        const kindLabel = b.kind === "website" ? "网页" : "应用/弹窗";
+        const actLabel = actionMap[b.action] || "已拦截";
+        const srcLabel = sourceMap[b.source] || b.source || "";
+        const bundleTag = b.bundle_id ? ` · ${b.bundle_id}` : "";
+        const allowBtn = canQuickAllow
+          ? `<button type="button" class="btn secondary small" data-block-allow-kind="${LW.escapeHtml(b.kind)}" data-block-allow-target="${LW.escapeHtml(b.target)}">放行到当前预设</button>`
+          : "";
+        return `
+          <div class="block-log-row">
+            <span class="block-log-time">${tStr}</span>
+            <span class="chip warn">${kindLabel}</span>
+            <div class="block-log-main">
+              <strong>${LW.escapeHtml(b.target)}</strong>
+              <span class="block-log-meta">${LW.escapeHtml(actLabel)} · ${LW.escapeHtml(b.reason)}${srcLabel ? ` · ${LW.escapeHtml(srcLabel)}` : ""}${LW.escapeHtml(bundleTag)}</span>
+            </div>
+            <div>${allowBtn}</div>
+          </div>
         `;
       })
       .join("");
@@ -185,6 +228,7 @@
     renderTasks(data);
     renderDomainStats(data);
     renderSessions(data);
+    renderRecentBlocks(data);
     LW.dashboard._renderAll = renderAllFn;
   }
 
@@ -238,12 +282,110 @@
         state.selectedTaskId = t.id;
         document.getElementById("focusTitleInput").value = t.title;
         document.getElementById("focusPresetSelect").value = t.preset_id;
-        document.getElementById("focusMinutesInput").value = t.estimated_minutes;
+        const keptMins = state.userPickedFocusMinutes
+          ? Number(document.getElementById("focusMinutesInput").value) || t.estimated_minutes
+          : LW.setFocusMinutes(t.estimated_minutes);
         LW.rules.renderFocusPresetOptions(state.data);
+        LW.trips.updateTripPreviewUI();
         if (state.vehicleType === "highway" && state.highwayMode === "cruise") LW.trips.scheduleHighwayPreview();
-        LW.trips.scheduleRecommendations(t.estimated_minutes);
+        LW.trips.scheduleRecommendations(keptMins);
         document.getElementById("focusTitleInput").focus();
-        LW.showToast(`已选中任务「${t.title}」，已为你推荐最匹配班次`, "info");
+        LW.showToast(
+          state.userPickedFocusMinutes
+            ? `已选中任务「${t.title}」（已保留你选好的 ${keptMins} 分钟时长）`
+            : `已选中任务「${t.title}」，已为你推荐最匹配班次`,
+          "info"
+        );
+      }
+    });
+
+    // 任务拖拽排序
+    const clearDragMarkers = () => {
+      taskList?.querySelectorAll(".task-item").forEach((el) => {
+        el.classList.remove("dragging", "drag-over-top", "drag-over-bottom");
+      });
+    };
+
+    taskList?.addEventListener("dragstart", (e) => {
+      const row = e.target.closest(".task-item[data-task-id]");
+      if (!row) return;
+      isDraggingTask = true;
+      draggingTaskId = Number(row.dataset.taskId);
+      row.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", String(draggingTaskId));
+    });
+
+    taskList?.addEventListener("dragover", (e) => {
+      if (!isDraggingTask) return;
+      const row = e.target.closest(".task-item[data-task-id]");
+      if (!row || Number(row.dataset.taskId) === draggingTaskId) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      taskList.querySelectorAll(".task-item").forEach((el) => el.classList.remove("drag-over-top", "drag-over-bottom"));
+      const rect = row.getBoundingClientRect();
+      const before = e.clientY < rect.top + rect.height / 2;
+      row.classList.add(before ? "drag-over-top" : "drag-over-bottom");
+    });
+
+    taskList?.addEventListener("drop", async (e) => {
+      if (!isDraggingTask) return;
+      e.preventDefault();
+      const targetRow = e.target.closest(".task-item[data-task-id]");
+      const draggedRow = taskList.querySelector(`.task-item[data-task-id="${draggingTaskId}"]`);
+      if (targetRow && draggedRow && targetRow !== draggedRow) {
+        const rect = targetRow.getBoundingClientRect();
+        const before = e.clientY < rect.top + rect.height / 2;
+        taskList.insertBefore(draggedRow, before ? targetRow : targetRow.nextSibling);
+        const orderedIds = Array.from(taskList.querySelectorAll(".task-item[data-task-id]")).map((el) => Number(el.dataset.taskId));
+        clearDragMarkers();
+        isDraggingTask = false;
+        draggingTaskId = null;
+        try {
+          const res = await LW.api("/api/tasks/reorder", {
+            method: "POST",
+            body: JSON.stringify({ task_ids: orderedIds }),
+          });
+          renderAllFn(res.status);
+        } catch (err) {
+          LW.showToast(err.message || "保存排序失败");
+        }
+        return;
+      }
+      clearDragMarkers();
+      isDraggingTask = false;
+      draggingTaskId = null;
+    });
+
+    taskList?.addEventListener("dragend", () => {
+      clearDragMarkers();
+      isDraggingTask = false;
+      draggingTaskId = null;
+    });
+
+    // 近期拦截日志：一键查看全部 / 一键加入当前专注预设白名单
+    document.getElementById("btnViewAllBlocks")?.addEventListener("click", () => {
+      const kindSel = document.getElementById("histLogKind");
+      if (kindSel) kindSel.value = "blocks";
+      LW.switchTab("history");
+    });
+
+    document.getElementById("recentBlockList")?.addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-block-allow-target]");
+      if (!btn) return;
+      const kind = btn.dataset.blockAllowKind;
+      const target = btn.dataset.blockAllowTarget;
+      btn.disabled = true;
+      try {
+        const endpoint = kind === "website" ? "/api/whitelist/domain" : "/api/whitelist/app";
+        const body = kind === "website" ? { domain: target } : { app_name: target };
+        const res = await LW.api(endpoint, { method: "POST", body: JSON.stringify(body) });
+        LW.notifyNative({ type: "refreshPolicy" });
+        renderAllFn(res.status);
+        LW.showToast(res.message, "info");
+      } catch (err) {
+        LW.showToast(err.message);
+        btn.disabled = false;
       }
     });
 
@@ -286,7 +428,7 @@
       state.relayMode = "continue";
       document.querySelectorAll("#relayModeSelector .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.relay === "continue"));
       const remMin = Math.max(1, Math.ceil((tr.total_seconds - tr.elapsed_seconds) / 60));
-      document.getElementById("focusMinutesInput").value = Math.min(60, remMin);
+      LW.setFocusMinutes(Math.min(60, remMin));
       LW.trips.updateTripPreviewUI();
       document.getElementById("focusTitleInput").focus();
     });

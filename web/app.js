@@ -275,8 +275,27 @@
     LW.notifyNative({ type: "bringToFront" });
   }
 
+  function resolveFocusTarget({ isWarmup = false } = {}) {
+    const inputEl = document.getElementById("focusTitleInput");
+    const typed = inputEl?.value?.trim() || "";
+    if (typed) return { title: typed, taskId: state.selectedTaskId };
+    const firstTodo = (state.data?.tasks || []).find((t) => t.status === "todo");
+    if (firstTodo) {
+      if (inputEl) inputEl.value = firstTodo.title;
+      state.selectedTaskId = firstTodo.id;
+      return { title: firstTodo.title, taskId: firstTodo.id };
+    }
+    if (isWarmup) return { title: "5 分钟热身专注", taskId: null };
+    return { title: "", taskId: null };
+  }
+
   async function submitFocusLaunch({ enableDnd = false, isWarmup = false } = {}) {
-    const titleVal = document.getElementById("focusTitleInput").value.trim() || (isWarmup ? "5 分钟热身专注" : "");
+    const { title: titleVal, taskId } = resolveFocusTarget({ isWarmup });
+    if (!titleVal) {
+      LW.showToast("请填写专注题目，或先在右侧添加待办任务");
+      document.getElementById("focusTitleInput")?.focus();
+      return;
+    }
     const durVal = isWarmup ? 5 : Number(document.getElementById("focusMinutesInput").value);
     const res = await LW.api("/api/mode/focus", {
       method: "POST",
@@ -284,7 +303,7 @@
         preset_id: document.getElementById("focusPresetSelect").value,
         title: titleVal,
         duration_minutes: durVal,
-        task_id: state.selectedTaskId,
+        task_id: taskId,
         visual_theme: state.vehicleType,
         trip: LW.trips.buildTripSpecForSubmit(),
         is_warmup: Boolean(isWarmup),
@@ -296,6 +315,8 @@
     LW.switchTab("companion");
     if (isWarmup) {
       LW.showToast("已开启 5 分钟热身起步：到点不打断，无缝切入 25 分钟心流", "info");
+    } else if (res.message && res.status?.planned_seconds && Math.round(res.status.planned_seconds / 60) < durVal) {
+      LW.showToast(res.message, "info");
     }
     if (enableDnd && res.status?.dnd_policy !== "auto") {
       try {
@@ -420,24 +441,33 @@
     document.getElementById("btnEmergencyHeader")?.addEventListener("click", () => openEmergencyPassModal());
     document.getElementById("btnQuickFocusStrip")?.addEventListener("click", () => triggerQuickFocus(false));
     document.getElementById("btnWarmupFocusStrip")?.addEventListener("click", () => triggerQuickFocus(true));
+    document.getElementById("btnBreatheStrip")?.addEventListener("click", () => LW.switchTab("breathe"));
     document.getElementById("btnStartWarmup")?.addEventListener("click", () => launchFocusFlow({ isWarmup: true }));
 
     document.querySelectorAll(".dur-chip").forEach((chip) => {
       chip.addEventListener("click", () => {
         const target = chip.dataset.target;
         const min = chip.dataset.min;
-        document.querySelectorAll(`.dur-chip[data-target="${target}"]`).forEach((c) => c.classList.toggle("active", c === chip));
-        document.getElementById(target === "focus" ? "focusMinutesInput" : "playMinutesInput").value = min;
         if (target === "focus") {
+          LW.setFocusMinutes(min, { markUserPicked: true });
           LW.trips.updateTripPreviewUI();
           if (state.vehicleType === "highway" && state.highwayMode === "cruise") LW.trips.scheduleHighwayPreview();
           LW.trips.scheduleRecommendations(min);
+        } else {
+          document.querySelectorAll(`.dur-chip[data-target="${target}"]`).forEach((c) => c.classList.toggle("active", c === chip));
+          document.getElementById("playMinutesInput").value = min;
         }
       });
     });
 
     document.getElementById("focusForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
+      const { title } = resolveFocusTarget({ isWarmup: false });
+      if (!title) {
+        LW.showToast("请填写专注题目，或先在右侧添加待办任务");
+        document.getElementById("focusTitleInput")?.focus();
+        return;
+      }
       if (state.data?.active_trip && state.relayMode === "new") {
         LW.showModal({
           badge: "在途旅途提醒",
@@ -524,6 +554,7 @@
   LW.dashboard.bindDashboard(renderAll);
   LW.rules.bindRulesEditor(renderAll);
   LW.history.bindHistory();
+  LW.breathe?.bindBreathe(renderAll);
   LW.ambient?.bindAmbient();
   LW.companion.bindMapInteractions(handleCompanionAction);
   LW.trips.loadTransportCatalog();

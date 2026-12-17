@@ -168,6 +168,7 @@
   }
 
   function badgeLabel(row) {
+    if (row.kind === "blocks") return "已拦截";
     if (row.kind === "trips") return `${LW.VEHICLE_LABELS?.[row.badge] || "航旅"}抵达`;
     if (row.kind === "events") return `事件 · ${row.badge}`;
     if (row.badge?.startsWith("rest:")) return LW.formatRestLabel(row.badge.split(":")[1]);

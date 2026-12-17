@@ -16,6 +16,7 @@
     lastExportedReportPath: "",
     lastExportedMarkdown: "",
     selectedTaskId: null,
+    userPickedFocusMinutes: false,
     editingPresetId: null,
     lastPopupId: null,
     lastBlockTs: 0,
@@ -148,6 +149,8 @@
   };
 
   LW.switchTab = function (tab) {
+    const prevTab = LW.state.selectedTab;
+    if (prevTab === "breathe" && tab !== "breathe") LW.breathe?.onLeave();
     LW.state.selectedTab = tab;
     document.getElementById("appLayout")?.setAttribute("data-tab", tab);
     document.querySelectorAll(".tab-btn").forEach((btn) => {
@@ -157,6 +160,7 @@
       v.classList.toggle("active", v.id === `view-${tab}`);
     });
     if (tab === "history") LW.history?.loadAll();
+    if (tab === "breathe") LW.breathe?.onEnter();
     if (tab === "companion" && LW.state.data) {
       requestAnimationFrame(() => LW.companion?.renderTransportCanvas(LW.state.data));
     }
@@ -196,6 +200,22 @@
       actEl.appendChild(btn);
     });
     modal.classList.remove("hidden");
+  };
+
+  LW.syncFocusDurationChips = function (mins) {
+    const val = Number(mins);
+    document.querySelectorAll('.dur-chip[data-target="focus"]').forEach((c) => {
+      c.classList.toggle("active", Number(c.dataset.min) === val);
+    });
+  };
+
+  LW.setFocusMinutes = function (mins, { markUserPicked = false } = {}) {
+    const num = Math.max(1, Math.min(240, Number(mins) || 25));
+    const input = document.getElementById("focusMinutesInput");
+    if (input) input.value = String(num);
+    LW.syncFocusDurationChips(num);
+    if (markUserPicked) LW.state.userPickedFocusMinutes = true;
+    return num;
   };
 
   LW.bindSegGroup = function (containerSelector, attrName, onSelect) {

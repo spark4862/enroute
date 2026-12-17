@@ -11,9 +11,10 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="/styles/base.css?v=21" />
-  <link rel="stylesheet" href="/styles/shell.css?v=21" />
-  <link rel="stylesheet" href="/styles/views.css?v=21" />
+  <link rel="stylesheet" href="/styles/base.css?v=23" />
+  <link rel="stylesheet" href="/styles/shell.css?v=23" />
+  <link rel="stylesheet" href="/styles/views.css?v=23" />
+  <link rel="stylesheet" href="/styles/breathe.css?v=23" />
 </head>
 <body>
   <div class="app-layout" id="appLayout">
@@ -64,6 +65,10 @@
         <button type="button" class="tab-btn" data-tab="companion">
           <svg class="lw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>
           <span>陪伴地图</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="breathe">
+          <svg class="lw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"></path><path d="M9.6 4.6A2 2 0 1 1 11 8H2"></path><path d="M12.6 19.4A2 2 0 1 0 14 16H2"></path></svg>
+          <span>正念呼吸</span>
         </button>
         <button type="button" class="tab-btn" data-tab="passport">
           <svg class="lw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path><circle cx="12" cy="10" r="3"></circle></svg>
@@ -132,6 +137,7 @@
           <div class="standby-quick-actions">
             <button type="button" class="btn primary small" id="btnQuickFocusStrip">⚡ 1 秒专注 25m</button>
             <button type="button" class="btn secondary small" id="btnWarmupFocusStrip">🌱 5m 热身起步</button>
+            <button type="button" class="btn ghost small" id="btnBreatheStrip" title="不想启动或快要分心？先花 1 分钟稳住情绪">🌬️ 稳住情绪</button>
           </div>
         </section>
 
@@ -295,8 +301,8 @@
               </div>
 
               <div class="field">
-                <label>专注题目（可直接输入或从右侧待办点选）</label>
-                <input type="text" id="focusTitleInput" placeholder="例如：完成接口联调与单元测试" required />
+                <label>专注题目（留空自动取待办第 1 项，或直接输入）</label>
+                <input type="text" id="focusTitleInput" placeholder="留空则自动使用待办清单第 1 项" />
               </div>
 
               <div class="field">
@@ -389,6 +395,138 @@
             <ul id="sessionList" class="session-list"></ul>
           </div>
         </section>
+
+        <!-- 近期拦截日志：明确记录被拦截的应用、弹窗与网页及原因 -->
+        <section class="card section-gap">
+          <div class="card-head">
+            <h2>近期拦截日志</h2>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="chip" id="recentBlockCountChip">0 条</span>
+              <button type="button" class="btn ghost small" id="btnViewAllBlocks">查看全部</button>
+            </div>
+          </div>
+          <div id="recentBlockList" class="block-log-list"></div>
+        </section>
+      </main>
+
+      <!-- 视图 1.5：正念呼吸（内置页面，参考 xhalr.com 慢呼吸节拍） -->
+      <main class="view" id="view-breathe">
+        <header class="view-header">
+          <div>
+            <h1>正念呼吸</h1>
+            <p class="view-subtitle">不想启动、想去玩或快被干扰时，慢下来一分钟，等情绪稳住再决定下一步</p>
+          </div>
+          <div class="view-header-meta breathe-tools">
+            <button type="button" class="breathe-pill-toggle active" id="btnBreatheSound">提示音 开</button>
+            <button type="button" class="breathe-pill-toggle active" id="btnBreatheWords">文字 开</button>
+          </div>
+        </header>
+
+        <div class="breathe-page" id="breathePage" data-phase="idle" data-stage="setup">
+          <div class="breathe-timer-pill hidden" id="bTimerPill">
+            <span class="breathe-timer-clock" id="bTotalClock">01:00</span>
+            <span class="muted">·</span>
+            <span class="muted" id="bCycleMeta">第 1 轮 · 均衡 4-4-4-4</span>
+          </div>
+
+          <section class="breathe-orb-stage" aria-live="polite">
+            <div class="breathe-orb-halo" id="bOrbHalo"></div>
+            <svg class="breathe-ring-svg" viewBox="0 0 260 260" aria-hidden="true">
+              <circle class="breathe-ring-track" cx="130" cy="130" r="114"></circle>
+              <circle class="breathe-ring-progress" id="bRingProgress" cx="130" cy="130" r="114"></circle>
+            </svg>
+            <div class="breathe-orb-core" id="bOrbCore">
+              <div class="breathe-orb-inner"></div>
+            </div>
+            <div class="breathe-orb-copy" id="bOrbCopy">
+              <div class="breathe-phase-word" id="bPhaseWord">准备好了吗</div>
+              <div class="breathe-phase-sec" id="bPhaseSec">跟着光环慢慢呼吸</div>
+            </div>
+          </section>
+
+          <section class="card stack breathe-card" id="bPanelSetup">
+            <div class="field">
+              <label>此刻状态（选填）</label>
+              <div class="breathe-chip-row" id="bMoodRow">
+                <button type="button" class="breathe-chip" data-mood="不想启动">不想启动</button>
+                <button type="button" class="breathe-chip" data-mood="想去玩">想去玩</button>
+                <button type="button" class="breathe-chip" data-mood="快被干扰">快被干扰</button>
+                <button type="button" class="breathe-chip" data-mood="有点焦躁">有点焦躁</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>呼吸节奏</label>
+              <div class="breathe-chip-row" id="bPatternRow">
+                <button type="button" class="breathe-chip active" data-pattern="box">均衡 4-4-4-4</button>
+                <button type="button" class="breathe-chip" data-pattern="478">舒缓 4-7-8</button>
+                <button type="button" class="breathe-chip" data-pattern="calm">长呼 4-2-6</button>
+                <button type="button" class="breathe-chip" data-pattern="custom">自定义</button>
+              </div>
+              <div class="breathe-custom-cadence hidden" id="bCustomCadence">
+                <label>吸<input type="number" id="bInhale" min="2" max="12" value="4" />s</label>
+                <label>屏<input type="number" id="bHoldIn" min="0" max="12" value="4" />s</label>
+                <label>呼<input type="number" id="bExhale" min="2" max="14" value="4" />s</label>
+                <label>停<input type="number" id="bHoldOut" min="0" max="12" value="4" />s</label>
+              </div>
+              <div class="muted" id="bPatternHint" style="font-size:12px;">方块呼吸（参考 xhalr）：四段等长，快速稳住心率与思绪。</div>
+            </div>
+
+            <div class="field">
+              <label>倒计时</label>
+              <div class="breathe-chip-row" id="bDurationRow">
+                <button type="button" class="breathe-chip active" data-dur="60">1 分钟</button>
+                <button type="button" class="breathe-chip" data-dur="120">2 分钟</button>
+                <button type="button" class="breathe-chip" data-dur="180">3 分钟</button>
+                <button type="button" class="breathe-chip" data-dur="300">5 分钟</button>
+              </div>
+            </div>
+
+            <button type="button" class="btn primary full" id="btnBreatheStart">开始呼吸（空格键）</button>
+          </section>
+
+          <section class="breathe-running-actions hidden" id="bPanelRunning">
+            <button type="button" class="btn secondary" id="btnBreathePause">暂停</button>
+            <button type="button" class="btn ghost" id="btnBreatheFinish">提前结束，进入选择</button>
+          </section>
+
+          <section class="card stack breathe-card hidden" id="bPanelDecision">
+            <div>
+              <strong id="bDoneSummary" style="font-size:15px;">已完成 1 分钟慢呼吸</strong>
+              <div class="muted" style="font-size:12.5px;margin-top:2px;">情绪稳住之后，现在你真正想做什么？</div>
+            </div>
+
+            <div class="breathe-ctx-grid">
+              <div class="breathe-ctx-cell"><span>今日专注</span><strong id="bCtxFocus">—</strong></div>
+              <div class="breathe-ctx-cell"><span>娱乐余额</span><strong id="bCtxPlay">—</strong></div>
+              <div class="breathe-ctx-cell"><span>当前状态</span><strong id="bCtxMode">—</strong></div>
+            </div>
+            <div class="muted hidden" id="bCtxTrip" style="font-size:12px;"></div>
+
+            <div class="stack">
+              <button type="button" class="breathe-choice-btn recommended" id="btnBreatheDecWarmup">
+                <strong>🌱 先热身 5 分钟（推荐）</strong>
+                <span>极低门槛先动起来，到点不打断无缝进入 25 分钟心流</span>
+              </button>
+              <button type="button" class="breathe-choice-btn" id="btnBreatheDecFocus">
+                <strong id="bDecFocusTitle">⚡ 直接开始专注 25 分钟</strong>
+                <span id="bDecFocusSub">沿用上次预设与在途行程，立刻进入状态</span>
+              </button>
+              <div class="breathe-play-box">
+                <div class="breathe-play-head">
+                  <strong style="font-size:13px;">🎮 理性决定放松一会</strong>
+                  <span class="muted" id="bDecPlayHint" style="font-size:11.5px;">读取额度中…</span>
+                </div>
+                <div class="breathe-play-btns" id="bDecPlayButtons"></div>
+              </div>
+            </div>
+
+            <div class="btn-split">
+              <button type="button" class="btn secondary" id="btnBreatheMore">🔁 再呼吸 1 分钟</button>
+              <button type="button" class="btn ghost" id="btnBreatheDecRest">☕ 先继续休息</button>
+            </div>
+          </section>
+        </div>
       </main>
 
       <!-- 视图 2：人生航旅护照与枢纽图鉴（独立藏品馆） -->
@@ -474,8 +612,8 @@
                   <span id="flightTelemetryText">SPD 850 km/h · 剩余 -- km</span>
                 </div>
                 <div class="map-style-bar" id="mapStyleBar">
-                  <button type="button" class="map-style-btn active" data-mapstyle="amap_vec" title="明亮中文高清标准地图">标准中文</button>
-                  <button type="button" class="map-style-btn" data-mapstyle="amap_sat" title="高清卫星实景 + 路网标注">卫星实景</button>
+                  <button type="button" class="map-style-btn active" data-mapstyle="amap_vec" title="标准路网地图（国内高德中文 / 境外自动切全球底图）">标准地图</button>
+                  <button type="button" class="map-style-btn" data-mapstyle="amap_sat" title="高清卫星实景 + 国界路网标注">卫星实景</button>
                 </div>
               </div>
             </div>
@@ -802,6 +940,7 @@
           <div class="hist-filter-row">
             <select id="histLogKind">
               <option value="all">全部记录</option>
+              <option value="blocks">拦截日志（应用 / 弹窗 / 网页）</option>
               <option value="sessions">专注 / 娱乐 / 休息会话</option>
               <option value="trips">航旅抵达账本（route_id）</option>
               <option value="events">系统事件审计</option>
@@ -918,17 +1057,18 @@
     </div>
   </div>
 
-  <script src="/js/core.js?v=21"></script>
-  <script src="/js/geo_proj.js?v=21"></script>
-  <script src="/js/tile_layer.js?v=21"></script>
-  <script src="/js/map_overlay.js?v=21"></script>
-  <script src="/js/ambient.js?v=21"></script>
-  <script src="/flight_map.js?v=21"></script>
-  <script src="/js/trip_planner.js?v=21"></script>
-  <script src="/js/dashboard.js?v=21"></script>
-  <script src="/js/companion.js?v=21"></script>
-  <script src="/js/rules_editor.js?v=21"></script>
-  <script src="/js/history.js?v=21"></script>
-  <script src="/app.js?v=21"></script>
+  <script src="/js/core.js?v=25"></script>
+  <script src="/js/geo_proj.js?v=24"></script>
+  <script src="/js/tile_layer.js?v=24"></script>
+  <script src="/js/map_overlay.js?v=23"></script>
+  <script src="/js/ambient.js?v=23"></script>
+  <script src="/flight_map.js?v=24"></script>
+  <script src="/js/trip_planner.js?v=25"></script>
+  <script src="/js/dashboard.js?v=25"></script>
+  <script src="/js/companion.js?v=24"></script>
+  <script src="/js/rules_editor.js?v=23"></script>
+  <script src="/js/history.js?v=23"></script>
+  <script src="/js/breathe.js?v=23"></script>
+  <script src="/app.js?v=25"></script>
 </body>
 </html>

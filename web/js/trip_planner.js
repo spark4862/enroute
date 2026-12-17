@@ -94,7 +94,7 @@
       await refreshHighwayPreview();
     }
     if (r.duration_minutes && r.duration_minutes <= 240) {
-      document.getElementById("focusMinutesInput").value = r.duration_minutes;
+      LW.setFocusMinutes(r.duration_minutes);
     }
     updateTripPreviewUI();
     renderRecommendations();
@@ -125,10 +125,11 @@
       .join("");
   }
 
-  function extractCodePair(title, fromFallback = "DEP", toFallback = "ARR") {
-    const codes = String(title || "").match(/\b[A-Z]{2,4}\b/g);
-    if (codes && codes.length >= 2) return [codes[0], codes[codes.length - 1]];
-    return [fromFallback, toFallback];
+  function resolveEndpointCode(explicitCode, title, fallbackName, isTo = false) {
+    if (explicitCode && /^[A-Z]{3}$/.test(explicitCode)) return explicitCode;
+    const codes = String(title || "").match(/\b[A-Z]{3}\b/g);
+    if (codes && codes.length >= 2) return isTo ? codes[codes.length - 1] : codes[0];
+    return fallbackName;
   }
 
   function getPreviewedTripSummary() {
@@ -139,18 +140,19 @@
       const remMin = Math.max(1, Math.ceil(remSec / 60));
       const remKm = Math.round(active.total_km * (remSec / active.total_seconds) * 10) / 10;
       const wps = active.waypoints || [];
-      const fName = wps[0]?.name || "当前位置";
-      const tName = wps[wps.length - 1]?.name || "终点";
-      const [fc, tc] = extractCodePair(active.title, fName.slice(0, 3), tName.slice(0, 3));
+      const fName = wps[0]?.name || active.from_name || "当前位置";
+      const tName = wps[wps.length - 1]?.name || active.to_name || "终点";
+      const fc = resolveEndpointCode(active.from_code, active.title, fName, false);
+      const tc = resolveEndpointCode(active.to_code, active.title, tName, true);
       return {
         fixedDurationMin: remMin,
         text: `接力 · ${active.title} · 剩余 ${remKm} km（约 ${remMin} 分钟到达）`,
         bp: {
           modeTag: `${LW.VEHICLE_LABELS[active.vehicle_type] || "在途"}接力`,
           fromCode: fc,
-          fromName: fName,
+          fromName: fc === fName ? "始发站" : fName,
           toCode: tc,
-          toName: tName,
+          toName: tc === tName ? "终点站" : tName,
           midPill: `余 ${remMin}m · ${remKm}km`,
         },
       };
@@ -169,13 +171,21 @@
         const f = state.catalog.flights.find((x) => x.route_code === code) || state.catalog.flights[0];
         const mins = Math.round(f.total_seconds / 60);
         const wps = f.waypoints || [];
-        const fName = wps[0]?.name || f.route_code || "出发";
-        const tName = wps[wps.length - 1]?.name || "到达";
-        const [fc, tc] = extractCodePair(f.title, fName.slice(0, 3), tName.slice(0, 3));
+        const fName = wps[0]?.name || f.from_name || f.route_code || "出发";
+        const tName = wps[wps.length - 1]?.name || f.to_name || "到达";
+        const fc = resolveEndpointCode(f.from_code, f.title, fName, false);
+        const tc = resolveEndpointCode(f.to_code, f.title, tName, true);
         return {
           fixedDurationMin: mins,
           text: `${f.title} · 航距 ${f.total_km} km · 全程约 ${mins} 分钟`,
-          bp: { modeTag: `民航 ${f.route_code || ""}`.trim(), fromCode: fc, fromName: fName, toCode: tc, toName: tName, midPill: `${focusMin}m · ${f.total_km}km` },
+          bp: {
+            modeTag: `民航 ${f.route_code || ""}`.trim(),
+            fromCode: fc,
+            fromName: fc === fName ? "起飞机场" : fName,
+            toCode: tc,
+            toName: tc === tName ? "降落机场" : tName,
+            midPill: `${focusMin}m · ${f.total_km}km`,
+          },
         };
       }
       const fc = document.getElementById("flightFromAirport").value;
@@ -378,7 +388,9 @@
     ["hwFromCity", "hwToCity", "hwSpeedInput", "hwCorridorSelect", "hwCruiseSpeedInput"].forEach((id) => {
       document.getElementById(id)?.addEventListener("change", scheduleHighwayPreview);
     });
-    document.getElementById("focusMinutesInput")?.addEventListener("input", () => {
+    document.getElementById("focusMinutesInput")?.addEventListener("input", (e) => {
+      state.userPickedFocusMinutes = true;
+      LW.syncFocusDurationChips(e.target.value);
       updateTripPreviewUI();
       if (state.vehicleType === "highway" && state.highwayMode === "cruise") scheduleHighwayPreview();
       scheduleRecommendations();
@@ -386,8 +398,7 @@
     document.getElementById("btnFitTripDur")?.addEventListener("click", () => {
       const mins = Number(document.getElementById("btnFitTripDur").dataset.mins || 0);
       if (mins > 0) {
-        document.getElementById("focusMinutesInput").value = mins;
-        document.querySelectorAll('.dur-chip[data-target="focus"]').forEach((c) => c.classList.toggle("active", Number(c.dataset.min) === mins));
+        LW.setFocusMinutes(mins, { markUserPicked: true });
         updateTripPreviewUI();
       }
     });
