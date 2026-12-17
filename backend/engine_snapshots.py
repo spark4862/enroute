@@ -17,7 +17,9 @@ def build_policy_payload(eng: WorkbenchEngine, ts: float) -> dict[str, Any]:
     preset = eng._get_preset(eng.preset_id)
     remaining = max(0, int(round(eng.planned_seconds - eng.active_seconds))) if eng.planned_seconds > 0 else 0
     popup = eng._pending_popup
-    eng._pending_popup = None
+    if popup is not None and (ts - float(popup.get("ts", ts))) > 20.0:
+        eng._pending_popup = None
+        popup = None
 
     passport_km = float(eng.db.get_transport_stats().get("total_km", 0.0))
     trip_done_km = 0.0
@@ -57,7 +59,7 @@ def build_policy_payload(eng: WorkbenchEngine, ts: float) -> dict[str, Any]:
         "today_focus_seconds": int(round(today_focus_sec)),
         "daily_goal_seconds": int(round(daily_goal_sec)),
         "play_remaining_seconds": int(round(quota.get("remaining_seconds", 0.0))),
-        "can_resume_idle": bool(eng.mode == "rest" and eng.rest_kind == "idle" and (eng.paused_before_idle or {}).get("mode") == "focus"),
+        "can_resume_idle": bool(eng.mode == "rest" and (eng.paused_before_idle or {}).get("mode") == "focus"),
         "play_locked": eng.play_locked,
         "strict_mode": bool(eng.cfg.get("strict_mode")),
         "strict_locked_now": eng.is_strict_locked(),

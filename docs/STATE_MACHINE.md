@@ -55,6 +55,11 @@
    - 自由巡航（`trip_mode == "cruise"`）：专注中途非 Idle 结束（未达终点）会自动作废本次巡航记录。
    - 跨多轮接力：只有 `elapsed_seconds >= total_seconds` 才写入 `trip_history` 并计入护照里程；中途更换新旅途会作废旧行程。
 
+4. **多端轮询弹窗、手动暂停与离座返回恢复（`popup` / `paused_before_idle` / `_manual_idle`）**：
+   - `GET /api/policy` 会被 macOS 宿主、浏览器扩展与前端同时轮询，`build_policy_payload()` **不得**在首次读取时销毁 `_pending_popup`，而应保留 20 秒 TTL（各端按 `popup.id` 本地去重），并在用户显式切换模式或点击恢复/放弃时清理。
+   - 动鼠标退出自动离座 `rest(idle)` 进入 `rest(free)` 时，只要 `paused_before_idle.mode == "focus"`，`can_resume_idle` 保持为真；前端不自动跳离陪伴页，且在陪伴页与驾驶舱顶部同时保留「恢复原专注」入口。
+   - 用户手动点击「暂停专注」（`pause_work_to_idle`）会置 `_manual_idle = True`，**不得**被 `report_hid_idle(idle_seconds < 5)` 误判为自动返回并退出，只能由用户显式点击「恢复原专注」或切换其他模式离开。
+
 ## 3. 前端 1 秒轮询与状态所有权（`web/`）
 
 `web/app.js` 每 1000ms 拉取 `/api/status` 与 `/api/policy` 并调用 `renderAll(dash)`。为避免轮询与用户交互互相打架，所有界面字段按所有权分为两类：

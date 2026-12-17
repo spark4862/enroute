@@ -163,13 +163,12 @@
       actions,
       data.strict_mode
         ? `
-          <button type="button" class="btn secondary small" data-comp-action="work_idle">暂歇 (Idle)</button>
+          <button type="button" class="btn secondary small" data-comp-action="work_idle">暂停专注</button>
           <button type="button" class="btn ghost small" data-comp-action="emergency_pass">紧急通行</button>
         `
         : `
-          <button type="button" class="btn secondary small" data-comp-action="work_idle">暂歇 (Idle)</button>
+          <button type="button" class="btn secondary small" data-comp-action="work_idle">暂停专注</button>
           <button type="button" class="btn primary small" data-comp-action="free_rest">结束本轮</button>
-          <button type="button" class="btn ghost small" data-comp-action="forced_rest">强制休息</button>
         `
     );
   }
@@ -253,12 +252,29 @@
       setWidth(bar, 0);
       setHtml(actions, `<button type="button" class="btn primary" data-comp-action="free_rest">取消置顶（回驾驶舱）</button>`);
     } else {
-      setText(badge, "自由休息中");
-      setText(title, "自由休息中（未分配任务）");
-      setText(clock, LW.fmtClock(data.active_seconds));
-      setText(meta, "后台照常拦截非通讯软件，随时可回驾驶舱申请专注或娱乐");
-      setWidth(bar, 0);
-      setHtml(actions, `<button type="button" class="btn primary" data-comp-action="go_dashboard">进入驾驶舱申请专注 / 娱乐</button>`);
+      const canResumeFocus = data.paused_before_idle?.mode === "focus";
+      if (canResumeFocus) {
+        const prevTitle = data.paused_before_idle.title || "原专注";
+        setText(orbTitle, "欢迎回来");
+        setText(subText, "离座前有未完成的专注，可一键恢复");
+        setText(badge, "离座返回 · 可恢复专注");
+        setText(title, `要继续专注「${prevTitle}」吗？`);
+        setText(clock, LW.fmtClock(data.active_seconds));
+        setText(meta, "刚才的离座时间已归入休息·Idle，原专注剩余时长与航旅进度均已保留");
+        setWidth(bar, 0);
+        setHtml(
+          actions,
+          `<button type="button" class="btn primary" data-comp-action="resume_idle">恢复原专注</button>
+           <button type="button" class="btn secondary" data-comp-action="drop_idle">留在自由休息</button>`
+        );
+      } else {
+        setText(badge, "自由休息中");
+        setText(title, "自由休息中（未分配任务）");
+        setText(clock, LW.fmtClock(data.active_seconds));
+        setText(meta, "后台照常拦截非通讯软件，随时可回驾驶舱申请专注或娱乐");
+        setWidth(bar, 0);
+        setHtml(actions, `<button type="button" class="btn primary" data-comp-action="go_dashboard">进入驾驶舱申请专注 / 娱乐</button>`);
+      }
     }
   }
 

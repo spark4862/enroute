@@ -216,6 +216,22 @@
     extBadge.classList.toggle("connected", Boolean(data.extension_connected));
     document.getElementById("standbyStrip").classList.toggle("hidden", data.mode === "focus" || data.mode === "play");
 
+    const idleResumeStrip = document.getElementById("idleResumeStrip");
+    if (idleResumeStrip) {
+      const pausedFocus = data.mode === "rest" && data.paused_before_idle?.mode === "focus" ? data.paused_before_idle : null;
+      idleResumeStrip.classList.toggle("hidden", !pausedFocus);
+      if (pausedFocus) {
+        const remSec = pausedFocus.planned_seconds > 0
+          ? Math.max(60, Math.round(pausedFocus.planned_seconds - (pausedFocus.active_seconds || 0)))
+          : 0;
+        document.getElementById("idleResumeTitle").textContent = `离座暂停了专注 · ${pausedFocus.title || "原专注"}`;
+        document.getElementById("idleResumeMeta").textContent =
+          remSec > 0
+            ? `原专注剩余约 ${LW.fmtMinutes(remSec)}，航程进度已安全保留，可随时一键恢复。`
+            : "原专注进度与航程已安全保留，可随时一键恢复。";
+      }
+    }
+
     const capMin = Math.floor(q.max_requestable_seconds / 60);
     document.getElementById("playCapChip").textContent = q.play_locked ? `冷却中 ${LW.fmtClock(q.cooldown_remaining_seconds)}` : `本次最多可申 ${capMin}m`;
     const ratio = q.total_seconds > 0 ? Math.min(100, (q.remaining_seconds / q.total_seconds) * 100) : 0;

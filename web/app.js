@@ -440,6 +440,8 @@
     document.getElementById("toastClose")?.addEventListener("click", LW.hideToast);
     document.getElementById("btnStartRest")?.addEventListener("click", () => handleCompanionAction("rest"));
     document.getElementById("btnQuickRest")?.addEventListener("click", () => handleCompanionAction("rest"));
+    document.getElementById("btnResumeIdleDash")?.addEventListener("click", () => handleCompanionAction("resume_idle"));
+    document.getElementById("btnDropIdleDash")?.addEventListener("click", () => handleCompanionAction("drop_idle"));
     document.getElementById("btnEmergencyHeader")?.addEventListener("click", () => openEmergencyPassModal());
     document.getElementById("btnQuickFocusStrip")?.addEventListener("click", () => triggerQuickFocus(false));
     document.getElementById("btnWarmupFocusStrip")?.addEventListener("click", () => triggerQuickFocus(true));
@@ -537,9 +539,10 @@
       if (transitioned) {
         LW.hideToast();
         const rk = dash.rest_kind || "free";
+        const returningFromIdleWithFocus = prevRestKind === "idle" && dash.mode === "rest" && rk === "free" && dash.paused_before_idle?.mode === "focus";
         if (dash.mode === "focus" || dash.mode === "play" || (dash.mode === "rest" && (rk === "cooldown" || rk === "forced"))) {
           LW.switchTab("companion");
-        } else if (dash.mode === "rest" && rk === "free") {
+        } else if (dash.mode === "rest" && rk === "free" && !returningFromIdleWithFocus) {
           LW.switchTab("dashboard");
         }
       }

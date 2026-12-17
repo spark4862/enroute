@@ -141,6 +141,18 @@
           </div>
         </section>
 
+        <!-- 离座返回恢复专注提示条（避免动鼠标退出 Idle 后找不到恢复按钮） -->
+        <section class="relay-strip hidden" id="idleResumeStrip">
+          <div class="relay-copy">
+            <strong id="idleResumeTitle">离座暂停了专注：--</strong>
+            <span id="idleResumeMeta">刚才离座时间已归入休息·Idle，原专注剩余时长与航程进度均已保留。</span>
+          </div>
+          <div class="relay-actions">
+            <button type="button" class="btn primary small" id="btnResumeIdleDash">恢复原专注</button>
+            <button type="button" class="btn secondary small" id="btnDropIdleDash">留在自由休息</button>
+          </div>
+        </section>
+
         <!-- 在途未完成旅途接力条 -->
         <section class="relay-strip hidden" id="activeTripStrip">
           <div class="relay-copy">
@@ -1064,11 +1076,11 @@
   <script src="/js/ambient.js?v=23"></script>
   <script src="/flight_map.js?v=24"></script>
   <script src="/js/trip_planner.js?v=26"></script>
-  <script src="/js/dashboard.js?v=26"></script>
-  <script src="/js/companion.js?v=24"></script>
+  <script src="/js/dashboard.js?v=27"></script>
+  <script src="/js/companion.js?v=28"></script>
   <script src="/js/rules_editor.js?v=26"></script>
   <script src="/js/history.js?v=23"></script>
   <script src="/js/breathe.js?v=23"></script>
-  <script src="/app.js?v=26"></script>
+  <script src="/app.js?v=27"></script>
 </body>
 </html>

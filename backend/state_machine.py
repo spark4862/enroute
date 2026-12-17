@@ -84,6 +84,7 @@ class WorkbenchEngine:
         self.play_locked: bool = False
         self.play_lock_reason: str = ""
         self.paused_before_idle: dict[str, Any] | None = None
+        self._manual_idle: bool = False
         self.emergency_pass_until: float = 0.0
         self.emergency_pass_reason: str = ""
         self.emergency_pass_target: str = ""
@@ -246,6 +247,8 @@ class WorkbenchEngine:
     ) -> None:
         self.mode = mode
         self.rest_kind = rest_kind if mode == "rest" else ""
+        if not (mode == "rest" and self.rest_kind == "idle"):
+            self._manual_idle = False
         if mode != "focus":
             self.is_warmup = False
             self.warmup_upgraded = False
@@ -638,6 +641,7 @@ class WorkbenchEngine:
             self._last_completed_trip = None
             self._last_completed_trip_history_id = None
             self.paused_before_idle = None
+            self._pending_popup = None
             self.is_warmup = bool(is_warmup)
             self.warmup_upgraded = False
             self._open_session("focus", preset_id, task_id, clean_title, theme, adjusted_mins * 60, ts)
@@ -815,6 +819,7 @@ class WorkbenchEngine:
 
             self._close_current_session("switched", ts)
             self.paused_before_idle = None
+            self._pending_popup = None
             self._open_session("play", pid, None, clean_title, self.visual_theme, mins * 60, ts)
             self.db.log_event("start_play", {"title": clean_title, "minutes": mins}, ts)
             return True, f"已开始娱乐（{mins} 分钟）"
@@ -837,6 +842,7 @@ class WorkbenchEngine:
 
             self._close_current_session("switched", ts)
             self.paused_before_idle = None
+            self._pending_popup = None
             self._open_session("rest", None, None, clean_reason, self.visual_theme, cooldown_sec, ts, rest_kind=target_kind)
             self.db.log_event("start_rest", {"reason": clean_reason, "rest_kind": target_kind}, ts)
             if target_kind == "free":
@@ -866,6 +872,7 @@ class WorkbenchEngine:
             self.warmup_upgraded = False
             self._close_current_session("ended_early", ts)
             self.paused_before_idle = None
+            self._pending_popup = None
             target_kind, cooldown_sec, title = self._next_rest_target()
             self._open_session("rest", None, None, title, self.visual_theme, cooldown_sec, ts, rest_kind=target_kind)
             self.db.log_event("to_rest_free", {"rest_kind": target_kind}, ts)
@@ -883,9 +890,11 @@ class WorkbenchEngine:
             snapshot = self._snapshot_current_state()
             self._close_current_session("paused_idle", ts)
             self.paused_before_idle = snapshot
-            self._open_session("rest", None, None, "工作暂歇 (Idle)", self.visual_theme, 0, ts, rest_kind="idle")
+            self._pending_popup = None
+            self._open_session("rest", None, None, "暂停专注中", self.visual_theme, 0, ts, rest_kind="idle")
+            self._manual_idle = True
             self.db.log_event("enter_idle", {"from_mode": "focus", "reason": "manual_work_break"}, ts)
-            return True, "已进入工作暂歇 (Idle)，当前航程进度已安全保留"
+            return True, "已暂停当前专注，航程进度已安全保留"
 
     def request_emergency_pass(self, reason: str, target: str = "", now: float | None = None) -> tuple[bool, str]:
         """仅严格模式下可用的临时紧急通行：不扣除娱乐额度，强制记录理由。"""
@@ -930,6 +939,7 @@ class WorkbenchEngine:
             self.tick(ts)
             saved = self.paused_before_idle
             self.paused_before_idle = None
+            self._pending_popup = None
             self._close_current_session("idle_finished", ts)
 
             if resume_previous and saved and saved["mode"] in ("focus", "play", "rest"):
@@ -977,12 +987,15 @@ class WorkbenchEngine:
                 self._close_current_session("paused_idle", ts)
                 self.paused_before_idle = snapshot
                 self._open_session("rest", None, None, "离座休息 (Idle)", self.visual_theme, 0, ts, rest_kind="idle")
+                self._manual_idle = False
                 if deduct > 0:
                     self.active_seconds = deduct
                     self._persist_session_now(ts)
                 self.db.log_event("enter_idle", {"from_mode": snapshot["mode"], "from_kind": snapshot["rest_kind"], "deducted": round(deduct, 1)}, ts)
 
             elif in_idle and not screen_locked and idle_seconds < 5:
+                if self._manual_idle:
+                    return
                 away_sec = int(round(self.active_seconds))
                 cooldown_sec = float(self._quotas().get("rest_cooldown_minutes", 5)) * 60.0
                 unlocked_here = self._cooldown_unlocked_during_idle
