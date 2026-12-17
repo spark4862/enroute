@@ -73,19 +73,39 @@ class Database(DatabaseAnalyticsMixin):
             sql = "SELECT * FROM tasks"
             if not include_done:
                 sql += " WHERE status = 'todo'"
-            sql += " ORDER BY CASE WHEN status='todo' THEN 0 ELSE 1 END, id DESC"
+            sql += " ORDER BY CASE WHEN status='todo' THEN 0 ELSE 1 END, sort_order ASC, id DESC"
             return [dict(r) for r in self._conn.execute(sql).fetchall()]
 
     def create_task(self, title: str, preset_id: str = "coding", estimated_minutes: int = 25) -> dict[str, Any]:
         now = datetime.now().isoformat(timespec="seconds")
         with self._lock:
+            row_min = self._conn.execute("SELECT COALESCE(MIN(sort_order), 0) AS m FROM tasks WHERE status = 'todo'").fetchone()
+            next_order = int(row_min["m"]) - 1 if row_min else 0
             cur = self._conn.execute(
-                "INSERT INTO tasks (title, preset_id, estimated_minutes, created_at) VALUES (?, ?, ?, ?)",
-                (title.strip(), preset_id, max(5, int(estimated_minutes)), now),
+                "INSERT INTO tasks (title, preset_id, estimated_minutes, sort_order, created_at) VALUES (?, ?, ?, ?, ?)",
+                (title.strip(), preset_id, max(5, int(estimated_minutes)), next_order, now),
             )
             self._conn.commit()
             row = self._conn.execute("SELECT * FROM tasks WHERE id = ?", (cur.lastrowid,)).fetchone()
             return dict(row)
+
+    def reorder_tasks(self, task_ids: list[int]) -> list[dict[str, Any]]:
+        """按前端拖拽后的 ID 顺序持久化任务排序。"""
+        clean_ids: list[int] = []
+        seen: set[int] = set()
+        for tid in task_ids:
+            try:
+                val = int(tid)
+            except (TypeError, ValueError):
+                continue
+            if val not in seen:
+                seen.add(val)
+                clean_ids.append(val)
+        with self._lock:
+            for idx, tid in enumerate(clean_ids):
+                self._conn.execute("UPDATE tasks SET sort_order = ? WHERE id = ?", (idx, tid))
+            self._conn.commit()
+        return self.list_tasks(include_done=True)
 
     def update_task(self, task_id: int, fields: dict[str, Any]) -> dict[str, Any] | None:
         allowed = {"title", "preset_id", "estimated_minutes", "status"}
@@ -251,6 +271,44 @@ class Database(DatabaseAnalyticsMixin):
                 (now, day, event_type, json.dumps(detail, ensure_ascii=False)),
             )
             self._conn.commit()
+
+    def recent_block_events(self, limit: int = 20) -> list[dict[str, Any]]:
+        """返回最近拦截日志（应用、弹窗与网页），解析为结构化列表。"""
+        lim = max(1, min(200, int(limit or 20)))
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT id, ts, day, detail_json
+                FROM events
+                WHERE event_type = 'blocked_hit'
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (lim,),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            try:
+                d = json.loads(r["detail_json"] or "{}")
+            except Exception:
+                d = {}
+            out.append(
+                {
+                    "id": int(r["id"]),
+                    "ts": float(r["ts"] or 0.0),
+                    "day": str(r["day"] or ""),
+                    "kind": str(d.get("kind") or "app"),
+                    "target": str(d.get("target") or "未知目标"),
+                    "bundle_id": str(d.get("bundle_id") or ""),
+                    "reason": str(d.get("reason") or "规则拦截"),
+                    "mode": str(d.get("mode") or ""),
+                    "rest_kind": str(d.get("rest_kind") or ""),
+                    "preset_name": str(d.get("preset_name") or ""),
+                    "source": str(d.get("source") or ""),
+                    "action": str(d.get("action") or ""),
+                }
+            )
+        return out
 
     # --- Active Trip State, Lightweight History & Highway Cache ---
 

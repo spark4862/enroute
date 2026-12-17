@@ -178,5 +178,6 @@ def build_dashboard_payload(eng: WorkbenchEngine, ts: float) -> dict[str, Any]:
         "presets": eng.cfg.get("presets", []),
         "config": eng.cfg,
         "block_notice": eng.telemetry.active_block_notice(ts),
+        "recent_blocks": eng.db.recent_block_events(limit=15),
         "extension_connected": eng.telemetry.is_extension_connected(ts),
     }

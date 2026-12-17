@@ -117,6 +117,10 @@ class _Routes:
     def history_atlas(self, h: Any, qs: dict) -> None:
         h._send_json({"ok": True, "atlas": build_hub_atlas(self.db)})
 
+    def history_blocks(self, h: Any, qs: dict) -> None:
+        lim = _safe_int(qs.get("limit", ["50"])[0], 50)
+        h._send_json({"ok": True, "blocks": self.db.recent_block_events(limit=lim)})
+
     def history_export(self, h: Any, qs: dict) -> None:
         h._send_json(build_history_export(self.db, self.engine.cfg))
 
@@ -237,12 +241,26 @@ class _Routes:
             seconds=_safe_float(body.get("seconds", 1.0), 1.0),
             blocked=bool(body.get("blocked", False)),
             source=str(body.get("source", "host")),
+            action=str(body.get("action", "")),
+            bundle_id=str(body.get("bundle_id", "")),
         )
         h._send_json({"ok": True, "verdict": res})
 
     def whitelist_domain(self, h: Any, body: dict) -> None:
         ok, msg = self.engine.allow_domain_in_current_preset(str(body.get("domain", "")))
         h._send_json({"ok": ok, "message": msg, "status": self.engine.get_dashboard()}, 200 if ok else 400)
+
+    def whitelist_app(self, h: Any, body: dict) -> None:
+        ok, msg = self.engine.allow_app_in_current_preset(str(body.get("app_name", "")))
+        h._send_json({"ok": ok, "message": msg, "status": self.engine.get_dashboard()}, 200 if ok else 400)
+
+    def reorder_tasks(self, h: Any, body: dict) -> None:
+        raw_ids = body.get("task_ids")
+        if not isinstance(raw_ids, list):
+            h._send_json({"ok": False, "message": "缺少 task_ids 排序列表"}, 400)
+            return
+        tasks = self.db.reorder_tasks(raw_ids)
+        h._send_json({"ok": True, "tasks": tasks, "status": self.engine.get_dashboard()})
 
     def create_task(self, h: Any, body: dict) -> None:
         title = str(body.get("title", "")).strip()
@@ -270,6 +288,24 @@ class _Routes:
             h._send_json({"ok": True, "config": updated, "status": self.engine.get_dashboard()})
         except ValueError as err:
             h._send_json({"ok": False, "message": str(err)}, 400)
+
+    def mindful_complete(self, h: Any, body: dict) -> None:
+        duration_sec = max(0, min(3600, _safe_int(body.get("duration_seconds", 60), 60)))
+        cycles = max(0, min(500, _safe_int(body.get("cycles", 0), 0)))
+        pattern = str(body.get("pattern", "4-4-4-4")).strip()[:40]
+        mood = str(body.get("mood", "")).strip()[:40]
+        decision = str(body.get("decision", "rest")).strip()[:40]
+        self.db.log_event(
+            "mindful_breathe",
+            {
+                "duration_seconds": duration_sec,
+                "cycles": cycles,
+                "pattern": pattern,
+                "mood": mood,
+                "decision": decision,
+            },
+        )
+        h._send_json({"ok": True})
 
     def storage_compact(self, h: Any, body: dict) -> None:
         self.engine.flush_for_maintenance()
@@ -324,6 +360,7 @@ class WorkbenchServer:
             "/api/history/usage": routes.history_usage,
             "/api/history/swimlane": routes.history_swimlane,
             "/api/history/atlas": routes.history_atlas,
+            "/api/history/blocks": routes.history_blocks,
             "/api/history/export": routes.history_export,
             "/api/transport/highway-preview": routes.highway_preview,
         }
@@ -346,8 +383,11 @@ class WorkbenchServer:
             "/api/idle": routes.report_idle,
             "/api/telemetry": routes.telemetry,
             "/api/whitelist/domain": routes.whitelist_domain,
+            "/api/whitelist/app": routes.whitelist_app,
             "/api/tasks": routes.create_task,
+            "/api/tasks/reorder": routes.reorder_tasks,
             "/api/config": routes.update_config,
+            "/api/mindful/complete": routes.mindful_complete,
             "/api/storage/compact": routes.storage_compact,
         }
 

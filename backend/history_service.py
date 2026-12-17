@@ -127,7 +127,7 @@ def search_history_logs(
     offset: int = 0,
 ) -> dict[str, Any]:
     """按时间范围、类型与关键词分页检索历史会话、已抵达班次与系统事件。"""
-    want_kind = kind if kind in ("all", "sessions", "trips", "events") else "all"
+    want_kind = kind if kind in ("all", "sessions", "trips", "events", "blocks") else "all"
     q_low = query.strip().lower()
     where_sql, params = _date_clauses(date_from.strip(), date_to.strip())
     items: list[dict[str, Any]] = []
@@ -182,23 +182,54 @@ def search_history_logs(
                     "km": round(float(r["total_km"] or 0.0), 1),
                 })
 
-        if want_kind in ("all", "events"):
+        if want_kind in ("all", "events", "blocks"):
+            ev_where = f"{where_sql} AND event_type = 'blocked_hit'" if want_kind == "blocks" else where_sql
             rows = db._conn.execute(
-                f"SELECT id, ts, day, event_type, detail_json FROM events WHERE {where_sql}",
+                f"SELECT id, ts, day, event_type, detail_json FROM events WHERE {ev_where}",
                 params,
             ).fetchall()
+            action_labels = {"hide": "已隐藏窗口", "force_quit": "已强制退出", "redirect": "已拦截跳转"}
+            source_labels = {"host": "macOS 宿主", "extension": "浏览器扩展", "safari": "Safari 兜底"}
+            mode_labels = {"focus": "专注", "play": "娱乐", "rest": "休息"}
             for r in rows:
                 ev = str(r["event_type"] or "")
-                detail = str(r["detail_json"] or "{}")
-                if q_low and q_low not in ev.lower() and q_low not in detail.lower():
+                raw_detail = str(r["detail_json"] or "{}")
+                try:
+                    d = json.loads(raw_detail)
+                except Exception:
+                    d = {}
+                if ev == "blocked_hit":
+                    b_kind = "网页" if d.get("kind") == "website" else "应用/弹窗"
+                    target = str(d.get("target") or "未知目标")
+                    bundle = f" ({d['bundle_id']})" if d.get("bundle_id") else ""
+                    act = action_labels.get(str(d.get("action") or ""), str(d.get("action") or "已拦截"))
+                    src = source_labels.get(str(d.get("source") or ""), str(d.get("source") or ""))
+                    m_lbl = mode_labels.get(str(d.get("mode") or ""), str(d.get("mode") or ""))
+                    preset_tag = f"·{d['preset_name']}" if d.get("preset_name") else ""
+                    title = f"拦截{b_kind} · {target}"
+                    detail = f"{act} · {d.get('reason') or '规则拦截'}" + (f" · {m_lbl}{preset_tag}" if m_lbl else "") + (f" · {src}" if src else "") + bundle
+                    badge = "blocked"
+                    row_kind = "blocks"
+                elif ev == "mindful_breathe":
+                    mood_tag = f"（{d['mood']}）" if d.get("mood") else ""
+                    title = f"正念呼吸{mood_tag}"
+                    detail = f"{d.get('pattern') or ''} · {d.get('duration_seconds', 0)}s / {d.get('cycles', 0)} 轮 · 决策：{d.get('decision') or 'rest'}"
+                    badge = ev
+                    row_kind = "events"
+                else:
+                    title = ev
+                    detail = raw_detail
+                    badge = ev
+                    row_kind = "events"
+                if q_low and q_low not in ev.lower() and q_low not in title.lower() and q_low not in detail.lower() and q_low not in raw_detail.lower():
                     continue
                 items.append({
                     "uid": f"ev-{r['id']}",
-                    "kind": "events",
-                    "badge": ev,
+                    "kind": row_kind,
+                    "badge": badge,
                     "day": r["day"],
                     "ts": float(r["ts"] or 0.0),
-                    "title": ev,
+                    "title": title,
                     "detail": detail,
                     "duration_seconds": None,
                     "km": None,

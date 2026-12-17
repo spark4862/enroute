@@ -649,6 +649,8 @@ class WorkbenchEngine:
             self._trigger_auto_dnd_if_configured()
             if is_warmup:
                 return True, f"已开启 5 分钟热身起步：{clean_title}（到点无缝续跑）"
+            if adjusted_mins < mins:
+                return True, f"已进入专注模式：{clean_title}（当前行程仅剩 {adjusted_mins} 分钟，已由 {mins} 分钟自动调整为 {adjusted_mins} 分钟）"
             return True, f"已进入专注模式：{clean_title}（{adjusted_mins} 分钟）"
 
     def start_quick_focus(
@@ -1017,12 +1019,16 @@ class WorkbenchEngine:
         seconds: float = 1.0,
         blocked: bool = False,
         source: str = "host",
+        action: str = "",
+        bundle_id: str = "",
         now: float | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             ts = self._now() if now is None else now
             self.tick(ts)
             day = date.fromtimestamp(ts).isoformat()
+            preset = self._get_preset(self.preset_id)
+            preset_name = preset["name"] if preset else ""
 
             if source == "extension":
                 self.telemetry.mark_extension_heartbeat(ts)
@@ -1053,9 +1059,22 @@ class WorkbenchEngine:
                     )
                 if actually_blocked:
                     target_key = f"web:{domain or url}"
-                    if ts - self._last_blocked_event_ts.get(target_key, 0.0) >= 10.0:
+                    if ts - self._last_blocked_event_ts.get(target_key, 0.0) >= 2.0:
                         self._last_blocked_event_ts[target_key] = ts
-                        self.db.log_event("blocked_hit", {"kind": "website", "target": domain or url}, ts)
+                        self.db.log_event(
+                            "blocked_hit",
+                            {
+                                "kind": "website",
+                                "target": domain or url,
+                                "reason": verdict["reason"],
+                                "mode": self.mode,
+                                "rest_kind": self.rest_kind,
+                                "preset_name": preset_name,
+                                "source": source,
+                                "action": action or "redirect",
+                            },
+                            ts,
+                        )
                     self.telemetry.set_block_notice(domain or url, "website", verdict["reason"], ts)
                 return verdict
 
@@ -1074,9 +1093,23 @@ class WorkbenchEngine:
                     )
                 if blocked:
                     target_key = f"app:{app_name.lower()}"
-                    if ts - self._last_blocked_event_ts.get(target_key, 0.0) >= 10.0:
+                    if ts - self._last_blocked_event_ts.get(target_key, 0.0) >= 2.0:
                         self._last_blocked_event_ts[target_key] = ts
-                        self.db.log_event("blocked_hit", {"kind": "app", "target": app_name}, ts)
+                        self.db.log_event(
+                            "blocked_hit",
+                            {
+                                "kind": "app",
+                                "target": app_name,
+                                "bundle_id": str(bundle_id or "").strip()[:120],
+                                "reason": verdict["reason"],
+                                "mode": self.mode,
+                                "rest_kind": self.rest_kind,
+                                "preset_name": preset_name,
+                                "source": source,
+                                "action": action or ("force_quit" if verdict.get("force_quit") else "hide"),
+                            },
+                            ts,
+                        )
                     self.telemetry.set_block_notice(app_name, "app", verdict["reason"], ts)
                 return verdict
 
@@ -1105,6 +1138,33 @@ class WorkbenchEngine:
                 f"已将「{domain}」加入预设「{preset['name']}」网页白名单"
                 if web_rule == "whitelist"
                 else f"已将「{domain}」从预设「{preset['name']}」网页黑名单移除"
+            )
+            return True, msg
+
+    def allow_app_in_current_preset(self, app_name: str) -> tuple[bool, str]:
+        """将误拦的桌面应用/弹窗一键加入当前专注预设白名单（受严格锁与全局黑名单保护）。"""
+        with self._lock:
+            clean = str(app_name or "").strip()
+            if not clean:
+                return False, "无效应用名称"
+            if self.is_strict_locked():
+                return False, "严格锁生效中，不可直接放宽应用规则（如需临时使用请走紧急通行）"
+            preset = self._get_preset(self.preset_id)
+            if not preset or preset.get("mode_scope") != "focus":
+                return False, "请先在专注模式下使用，或前往「预设与规则」调整"
+            if app_matches(clean, self.cfg.get("global_blacklist_apps", [])):
+                return False, f"「{clean}」在全局娱乐黑名单中，请前往规则设置调整"
+
+            apps = preset.setdefault("allowed_apps", [])
+            if not app_matches(clean, apps):
+                apps.append(clean)
+            preset["blocked_apps"] = [a for a in preset.get("blocked_apps", []) if a.strip().lower() != clean.lower()]
+            save_config(self.cfg, self.config_path)
+            app_rule = preset.get("app_rule_type") or preset.get("rule_type", "whitelist")
+            msg = (
+                f"已将「{clean}」加入预设「{preset['name']}」应用白名单"
+                if app_rule == "whitelist"
+                else f"已将「{clean}」从预设「{preset['name']}」应用黑名单移除"
             )
             return True, msg
 

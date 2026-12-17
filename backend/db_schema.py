@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     estimated_minutes INTEGER NOT NULL DEFAULT 25,
     completed_minutes REAL NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'todo',
+    sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     completed_at TEXT
 );
@@ -373,6 +374,7 @@ def init_database_schema(conn: sqlite3.Connection) -> None:
     for stmt in (
         "ALTER TABLE sessions ADD COLUMN substate TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE sessions ADD COLUMN reflection TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE tasks ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE highway_cache ADD COLUMN last_used_at REAL NOT NULL DEFAULT 0",
         "ALTER TABLE active_trip_state ADD COLUMN goal_title TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE active_trip_state ADD COLUMN stop_logs_json TEXT NOT NULL DEFAULT '[]'",

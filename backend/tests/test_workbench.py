@@ -1146,6 +1146,91 @@ class TestWorkbenchHTTPAPI(unittest.TestCase):
                 with opener.open(f"{base}/api/reports/weekly") as r:
                     wk = json.loads(r.read())
                     self.assertIn("八、本周行为洞察", wk["markdown"])
+
+                # 内置正念呼吸页面与完成记录落库检索
+                with opener.open(f"{base}/") as r:
+                    index_html = r.read().decode("utf-8")
+                    self.assertIn('id="view-breathe"', index_html)
+                    self.assertIn('id="recentBlockList"', index_html)
+
+                req_m = urllib.request.Request(
+                    f"{base}/api/mindful/complete",
+                    data=json.dumps({
+                        "duration_seconds": 60,
+                        "cycles": 4,
+                        "pattern": "均衡 4-4-4-4",
+                        "mood": "不想启动",
+                        "decision": "warmup",
+                    }).encode(),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with opener.open(req_m) as r:
+                    self.assertTrue(json.loads(r.read())["ok"])
+                with opener.open(f"{base}/api/history/logs?kind=events&q=mindful_breathe") as r:
+                    logs = json.loads(r.read())
+                    self.assertGreaterEqual(logs["total"], 1)
+
+                # 任务拖拽排序持久化：创建 3 个任务后调整顺序并校验
+                created_ids = []
+                for idx, title in enumerate(("任务A", "任务B", "任务C")):
+                    req_t = urllib.request.Request(
+                        f"{base}/api/tasks",
+                        data=json.dumps({"title": title, "preset_id": "coding", "estimated_minutes": 20 + idx * 5}).encode(),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with opener.open(req_t) as r:
+                        created_ids.append(json.loads(r.read())["task"]["id"])
+
+                desired_order = [created_ids[1], created_ids[2], created_ids[0]]
+                req_re = urllib.request.Request(
+                    f"{base}/api/tasks/reorder",
+                    data=json.dumps({"task_ids": desired_order}).encode(),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with opener.open(req_re) as r:
+                    re_out = json.loads(r.read())
+                    self.assertTrue(re_out["ok"])
+                    self.assertEqual([t["id"] for t in re_out["tasks"]], desired_order)
+
+                # 拦截日志（含弹窗 bundle_id / 动作 / 原因）与一键加入应用白名单
+                req_blk = urllib.request.Request(
+                    f"{base}/api/telemetry",
+                    data=json.dumps({
+                        "app_name": "Raycast",
+                        "bundle_id": "com.raycast.macos",
+                        "blocked": True,
+                        "seconds": 0,
+                        "source": "host",
+                        "action": "hide",
+                    }).encode(),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with opener.open(req_blk) as r:
+                    self.assertTrue(json.loads(r.read())["ok"])
+
+                with opener.open(f"{base}/api/history/blocks?limit=10") as r:
+                    blks = json.loads(r.read())["blocks"]
+                    self.assertTrue(any(b["target"] == "Raycast" and b["bundle_id"] == "com.raycast.macos" and b["action"] == "hide" for b in blks))
+
+                with opener.open(f"{base}/api/history/logs?kind=blocks&q=Raycast") as r:
+                    blk_logs = json.loads(r.read())
+                    self.assertGreaterEqual(blk_logs["total"], 1)
+                    self.assertIn("已隐藏窗口", blk_logs["rows"][0]["detail"])
+
+                req_wl = urllib.request.Request(
+                    f"{base}/api/whitelist/app",
+                    data=json.dumps({"app_name": "Raycast"}).encode(),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with opener.open(req_wl) as r:
+                    wl_out = json.loads(r.read())
+                    self.assertTrue(wl_out["ok"])
+                    self.assertTrue(srv.engine.evaluate_app("Raycast")["allowed"])
             finally:
                 srv.stop()
 

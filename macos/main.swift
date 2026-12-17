@@ -151,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
         appMenu.addItem(NSMenuItem(title: "打开工作台", action: #selector(showMainWindow), keyEquivalent: "o"))
+        appMenu.addItem(NSMenuItem(title: "正念呼吸", action: #selector(openBreatheWindow), keyEquivalent: "b"))
         appMenu.addItem(NSMenuItem(title: "刷新界面", action: #selector(reloadWebView), keyEquivalent: "r"))
         appMenu.addItem(NSMenuItem(title: "退出工作台", action: #selector(quitApp), keyEquivalent: "q"))
         appMenuItem.submenu = appMenu
@@ -201,6 +202,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         menu.addItem(menuEndSessionItem)
 
         menu.addItem(NSMenuItem.separator())
+        let breatheItem = NSMenuItem(title: "🌬️ 正念呼吸（稳住情绪）", action: #selector(openBreatheWindow), keyEquivalent: "")
+        breatheItem.target = self
+        menu.addItem(breatheItem)
+
         let openItem = NSMenuItem(title: "打开工作台", action: #selector(showMainWindow), keyEquivalent: "")
         openItem.target = self
         menu.addItem(openItem)
@@ -332,6 +337,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     @objc func showMainWindow() {
         NSApp.activate(ignoringOtherApps: true)
         mainWindow.makeKeyAndOrderFront(nil)
+    }
+
+    @objc func openBreatheWindow() {
+        showMainWindow()
+        webView.evaluateJavaScript("window.LW?.switchTab?.('breathe')", completionHandler: nil)
     }
 
     @objc func reloadWebView() {

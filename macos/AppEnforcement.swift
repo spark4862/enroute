@@ -91,10 +91,20 @@ extension AppDelegate {
         postJSON("api/idle", payload: ["idle_seconds": seconds, "screen_locked": locked])
     }
 
-    func postTelemetry(appName: String? = nil, url: String? = nil, blocked: Bool, seconds: Double, source: String) {
+    func postTelemetry(
+        appName: String? = nil,
+        url: String? = nil,
+        blocked: Bool,
+        seconds: Double,
+        source: String,
+        action: String? = nil,
+        bundleId: String? = nil
+    ) {
         var payload: [String: Any] = ["blocked": blocked, "seconds": seconds, "source": source]
         if let appName { payload["app_name"] = appName }
         if let url { payload["url"] = url }
+        if let action { payload["action"] = action }
+        if let bundleId, !bundleId.isEmpty { payload["bundle_id"] = bundleId }
         postJSON("api/telemetry", payload: payload)
     }
 
@@ -301,8 +311,9 @@ extension AppDelegate {
             return
         }
         guard let policy = currentPolicy else { return }
-        let appName = app.localizedName ?? ""
-        if appName.isEmpty { return }
+        let rawName = (app.localizedName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let bundleId = app.bundleIdentifier ?? ""
+        let appName = !rawName.isEmpty ? rawName : (!bundleId.isEmpty ? bundleId : "PID:\(app.processIdentifier)")
 
         let check = isAppAllowed(appName, policy: policy)
         if !check.allowed {
@@ -314,10 +325,17 @@ extension AppDelegate {
             showMainWindow()
 
             let now = Date()
-            if fromSwitch || appName != lastAlertedApp || now.timeIntervalSince(lastAlertTime) > 3.0 {
+            if fromSwitch || appName != lastAlertedApp || now.timeIntervalSince(lastAlertTime) > 2.0 {
                 lastAlertedApp = appName
                 lastAlertTime = now
-                postTelemetry(appName: appName, blocked: true, seconds: 0, source: "host")
+                postTelemetry(
+                    appName: appName,
+                    blocked: true,
+                    seconds: 0,
+                    source: "host",
+                    action: check.forceQuit ? "force_quit" : "hide",
+                    bundleId: bundleId
+                )
             }
             return
         }
@@ -360,7 +378,7 @@ extension AppDelegate {
 
             guard let v = verdict else { return }
             if !v.allowed {
-                self.postTelemetry(url: urlStr, blocked: true, seconds: 0, source: "safari")
+                self.postTelemetry(url: urlStr, blocked: true, seconds: 0, source: "safari", action: "redirect")
                 guard var bComps = URLComponents(url: BASE_URL.appendingPathComponent("blocked.html"), resolvingAgainstBaseURL: false) else { return }
                 bComps.queryItems = [
                     URLQueryItem(name: "domain", value: v.domain ?? ""),
