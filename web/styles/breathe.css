@@ -1,0 +1,336 @@
+/* web/styles/breathe.css —— 正念呼吸内置视图（参考 xhalr.com 极简慢呼吸风格，复用主工作台设计变量） */
+
+.breathe-page {
+  --phase-color: #0ea5e9;
+  --phase-halo: rgba(14, 165, 233, 0.22);
+  --ring-track: rgba(100, 116, 139, 0.16);
+  max-width: 760px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.breathe-page[data-phase="inhale"] {
+  --phase-color: #0ea5e9;
+  --phase-halo: rgba(14, 165, 233, 0.26);
+}
+
+.breathe-page[data-phase="hold_in"] {
+  --phase-color: #6366f1;
+  --phase-halo: rgba(99, 102, 241, 0.24);
+}
+
+.breathe-page[data-phase="exhale"] {
+  --phase-color: #10b981;
+  --phase-halo: rgba(16, 185, 129, 0.25);
+}
+
+.breathe-page[data-phase="hold_out"] {
+  --phase-color: #8b5cf6;
+  --phase-halo: rgba(139, 92, 246, 0.22);
+}
+
+.breathe-page[data-phase="done"] {
+  --phase-color: #10b981;
+  --phase-halo: rgba(16, 185, 129, 0.24);
+}
+
+.breathe-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.breathe-pill-toggle {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.breathe-pill-toggle:hover {
+  color: var(--text);
+  border-color: var(--phase-color);
+}
+
+.breathe-pill-toggle.active {
+  color: var(--text);
+  background: rgba(14, 165, 233, 0.12);
+  border-color: rgba(14, 165, 233, 0.36);
+}
+
+.breathe-timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.breathe-timer-clock {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+
+.breathe-orb-stage {
+  position: relative;
+  width: 260px;
+  height: 260px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: width 0.25s ease, height 0.25s ease;
+}
+
+.breathe-page[data-stage="done"] .breathe-orb-stage {
+  width: 142px;
+  height: 142px;
+}
+
+.breathe-orb-halo {
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--phase-halo) 0%, transparent 72%);
+  transform: scale(0.68);
+  transition: background 0.6s ease;
+  pointer-events: none;
+}
+
+.breathe-ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.breathe-ring-track {
+  fill: none;
+  stroke: var(--ring-track);
+  stroke-width: 3;
+}
+
+.breathe-ring-progress {
+  fill: none;
+  stroke: var(--phase-color);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 716.28;
+  stroke-dashoffset: 716.28;
+  transition: stroke 0.5s ease;
+}
+
+.breathe-orb-core {
+  position: absolute;
+  width: 194px;
+  height: 194px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, rgba(255, 255, 255, 0.34), var(--phase-halo) 68%, transparent 100%);
+  border: 2px solid var(--phase-color);
+  box-shadow: 0 0 36px var(--phase-halo), inset 0 0 24px var(--phase-halo);
+  transform: scale(0.64);
+  display: grid;
+  place-items: center;
+  transition: border-color 0.5s ease, box-shadow 0.5s ease;
+  pointer-events: none;
+}
+
+.breathe-page[data-stage="done"] .breathe-orb-core {
+  width: 106px;
+  height: 106px;
+}
+
+.breathe-orb-inner {
+  width: 68%;
+  height: 68%;
+  border-radius: 50%;
+  border: 1px dashed var(--phase-color);
+  opacity: 0.42;
+}
+
+.breathe-orb-copy {
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+.breathe-orb-copy.words-hidden {
+  opacity: 0;
+}
+
+.breathe-phase-word {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 2px;
+}
+
+.breathe-page[data-stage="done"] .breathe-phase-word {
+  font-size: 17px;
+}
+
+.breathe-phase-sec {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.breathe-card {
+  width: 100%;
+  max-width: 560px;
+}
+
+.breathe-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.breathe-chip {
+  border: 1px solid var(--border);
+  background: var(--surface-sub);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.breathe-chip:hover {
+  border-color: var(--cyan);
+}
+
+.breathe-chip.active {
+  background: var(--cyan);
+  color: #ffffff;
+  border-color: var(--cyan);
+}
+
+.breathe-custom-cadence {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.breathe-custom-cadence label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--surface-sub);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+
+.breathe-custom-cadence input {
+  width: 44px;
+  padding: 2px 4px;
+  text-align: center;
+}
+
+.breathe-running-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.breathe-ctx-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.breathe-ctx-cell {
+  background: var(--surface-sub);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.breathe-ctx-cell span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.breathe-ctx-cell strong {
+  font-size: 13.5px;
+}
+
+.breathe-choice-btn {
+  text-align: left;
+  width: 100%;
+  border: 1px solid var(--border);
+  background: var(--surface-sub);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 11px 14px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: border-color 0.15s ease;
+}
+
+.breathe-choice-btn:hover {
+  border-color: var(--cyan);
+}
+
+.breathe-choice-btn.recommended {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.10), var(--surface-sub));
+}
+
+.breathe-choice-btn strong {
+  font-size: 13.5px;
+}
+
+.breathe-choice-btn span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.breathe-play-box {
+  border: 1px solid var(--border);
+  background: var(--surface-sub);
+  border-radius: 12px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.breathe-play-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.breathe-play-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
