@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""storage.py —— 人生工作台本地 SQLite 存储核心 CRUD（连接管理、任务、会话、批处理遥测与轻量行程状态）。"""
+"""storage.py —— 在途 (Enroute) 本地 SQLite 存储核心 CRUD（连接管理、任务、会话、批处理遥测与轻量行程状态）。"""
 
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_workbench.py —— 人生工作台后端核心状态机、额度闭环、黑白名单预设与 HTTP API 验证。"""
+"""test_workbench.py —— 在途 (Enroute) 后端核心状态机、额度闭环、黑白名单预设与 HTTP API 验证。"""
 
 import json
 import shutil
@@ -590,7 +590,7 @@ class TestWorkbenchHTTPAPI(unittest.TestCase):
                 with urllib.request.urlopen(f"{base}/api/reports/weekly") as r:
                     rep = json.loads(r.read())
                     self.assertTrue(rep["ok"])
-                    self.assertIn("人生航旅周账本", rep["markdown"])
+                    self.assertIn("在途周报", rep["markdown"])
 
                 req_exp = urllib.request.Request(
                     f"{base}/api/reports/export-weekly",

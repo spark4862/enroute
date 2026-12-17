@@ -1,4 +1,4 @@
-# 人生工作台 · Life Workbench
+# 在途 · Enroute
 
 一款运行在 macOS 上的**原生桌面端专注护栏与真实航旅伴侣工作台**，由 **Swift (`WKWebView`) 原生宿主 + Python HTTP/SQLite 后端 + Chromium MV3 扩展 + 桌面极简 Web 工作台** 组成。
 
@@ -9,9 +9,9 @@
 ## 一、 目录结构总览
 
 ```text
-life-workbench/
-├── LifeWorkbench.app / LifeWorkbench   # 编译生成的 macOS 原生应用与二进制
-├── build_app.sh                        # 编译 macos/*.swift 并打包为 LifeWorkbench.app
+enroute/
+├── Enroute.app / Enroute               # 编译生成的 macOS 原生应用与二进制
+├── build_app.sh                        # 编译 macos/*.swift 并打包为 Enroute.app
 ├── start.sh                            # 一键检查编译并启动桌面端（自动拉起 Python 后端）
 ├── backend/                            # Python 标准库 HTTP API、三态状态机、SQLite、航旅与冷热压缩
 ├── macos/                              # Swift 原生宿主：透明标题栏、应用拦截、HID Idle、Safari 兜底
@@ -54,7 +54,7 @@ life-workbench/
 ```bash
 ./start.sh
 ```
-或直接双击 `LifeWorkbench.app`。宿主启动时会自动拉起 `backend/server.py`（默认端口 `18421`，可通过环境变量 `WORKBENCH_PORT` 覆盖），退出时同步关闭并截断 WAL。
+或直接双击 `Enroute.app`。宿主启动时会自动拉起 `backend/server.py`（默认端口 `18421`，可通过环境变量 `WORKBENCH_PORT` 覆盖），退出时同步关闭并截断 WAL。
 
 ### 2. 重新编译 macOS 原生宿主
 

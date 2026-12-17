@@ -20,7 +20,7 @@ def format_weekly_markdown(ledger: dict[str, Any], cfg: dict[str, Any]) -> str:
     preset_names = {p["id"]: p["name"] for p in cfg.get("presets", [])}
 
     lines = [
-        f"# 人生航旅周账本（{ledger['week_start']} ~ {ledger['week_end']}）",
+        f"# 在途周报（{ledger['week_start']} ~ {ledger['week_end']}）",
         "",
         "## 一、本周时间分配",
         f"- 专注工作：**{fmt_min_str(mt.get('focus', 0))}**",

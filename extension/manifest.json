@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Life Workbench Guard",
+  "name": "Enroute Guard",
   "version": "1.1.0",
-  "description": "与本地人生工作台联动：按当前工作/娱乐/休息模式实时拦截非允许网页，并精确统计娱乐网站耗时。",
+  "description": "与本地「在途」联动：按当前工作/娱乐/休息模式实时拦截非允许网页，并精确统计娱乐网站耗时。",
   "permissions": [
     "tabs",
     "webNavigation",

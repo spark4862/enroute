@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""state_machine.py —— 人生工作台核心三态状态机、在途航旅推进与 Idle / 紧急通行控制。"""
+"""state_machine.py —— 在途 (Enroute) 核心三态状态机、在途航旅推进与 Idle / 紧急通行控制。"""
 
 from __future__ import annotations
 

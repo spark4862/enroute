@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""defaults.py —— 人生工作台默认浏览器、通讯软件、黑白名单与预设方案种子配置。"""
+"""defaults.py —— 在途 (Enroute) 默认浏览器、通讯软件、黑白名单与预设方案种子配置。"""
 
 from __future__ import annotations
 

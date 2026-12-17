@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import urlparse
 
-SELF_APP_NAMES = {"lifeworkbench", "life workbench"}
+SELF_APP_NAMES = {"enroute", "在途", "lifeworkbench", "life workbench"}
 INTERNAL_BROWSER_PREFIXES = ("chrome-extension://", "extension://", "edge://", "about:", "chrome://")
 
 

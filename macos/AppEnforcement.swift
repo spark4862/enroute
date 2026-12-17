@@ -403,7 +403,7 @@ extension AppDelegate {
             self.safariAutomationAlertShown = true
             let alert = NSAlert()
             alert.messageText = "Safari 网页护栏未授权"
-            alert.informativeText = "工作台需要「自动化」权限才能读取并拦截 Safari 标签页。请在 系统设置 → 隐私与安全性 → 自动化 中，允许「人生工作台」控制 Safari。"
+            alert.informativeText = "在途需要「自动化」权限才能读取并拦截 Safari 标签页。请在 系统设置 → 隐私与安全性 → 自动化 中，允许「在途」控制 Safari。"
             alert.addButton(withTitle: "知道了")
             alert.runModal()
         }

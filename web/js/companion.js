@@ -74,7 +74,7 @@
 
     const labelEl = document.getElementById("flightRouteLabel");
     if (data?.mode === "play") setText(labelEl, `娱乐巡航 · ${data.title || "娱乐放松"}`);
-    else setText(labelEl, trip ? `${LW.VEHICLE_LABELS?.[vt] || ""} · ${trip.title}` : "人生航旅工作台");
+    else setText(labelEl, trip ? `${LW.VEHICLE_LABELS?.[vt] || ""} · ${trip.title}` : "在途航旅");
 
     const telEl = document.getElementById("flightTelemetryText");
     if (telEl && info) {

@@ -1,4 +1,4 @@
-# AGENTS.md — Life Workbench 协作与修改规范
+# AGENTS.md — 在途 (Enroute) 协作与修改规范
 
 本文件汇总本仓库的硬性不变量与高频避坑规则。修改状态机、前端轮询或跨端策略前，**必须先阅读 [docs/STATE_MACHINE.md](docs/STATE_MACHINE.md)**。
 

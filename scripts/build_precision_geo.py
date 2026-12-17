@@ -251,7 +251,7 @@ def overpass_query(q: str, cache_name: str, timeout_s: int = 45) -> dict[str, An
                 req = urllib.request.Request(
                     url,
                     data=("data=" + urllib.parse.quote(q)).encode("utf-8"),
-                    headers={"User-Agent": "LifeWorkbench-GeoBuilder/1.0"},
+                    headers={"User-Agent": "Enroute-GeoBuilder/1.0"},
                 )
                 with urllib.request.urlopen(req, timeout=timeout_s) as r:
                     data = json.loads(r.read().decode("utf-8"))
@@ -533,7 +533,7 @@ def fetch_highway_routes(hubs: dict[str, tuple[float, float]]) -> dict[str, dict
         ok_data = None
         for attempt in range(2):
             try:
-                req = urllib.request.Request(url, headers={"User-Agent": "LifeWorkbench-GeoBuilder/1.0"})
+                req = urllib.request.Request(url, headers={"User-Agent": "Enroute-GeoBuilder/1.0"})
                 with urllib.request.urlopen(req, timeout=20) as r:
                     payload = json.loads(r.read().decode("utf-8"))
                 if payload.get("code") == "Ok" and payload.get("routes"):

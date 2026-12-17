@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""server.py —— 人生工作台本地 HTTP API 路由与静态资源服务。"""
+"""server.py —— 在途 (Enroute) 本地 HTTP API 路由与静态资源服务。"""
 
 from __future__ import annotations
 

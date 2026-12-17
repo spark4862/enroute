@@ -230,7 +230,7 @@ def fetch_osrm_driving_route(from_city: str, to_city: str, db=None) -> dict[str,
     url = f"https://router.project-osrm.org/route/v1/driving/{c1['lon']},{c1['lat']};{c2['lon']},{c2['lat']}?overview=full&geometries=geojson"
     for _ in range(2):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "LifeWorkbench/1.0"})
+            req = urllib.request.Request(url, headers={"User-Agent": "Enroute/1.0"})
             with urllib.request.urlopen(req, timeout=12.0) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
             if payload.get("code") == "Ok" and payload.get("routes"):

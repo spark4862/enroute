@@ -390,7 +390,7 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `life-workbench-history-${todayStr()}.json`;
+        a.download = `enroute-history-${todayStr()}.json`;
         document.body.appendChild(a);
         a.click();
         a.remove();

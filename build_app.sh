@@ -1,21 +1,21 @@
 #!/bin/bash
-# build_app.sh —— 编译 Swift 原生宿主并打包为双击即可启动的 LifeWorkbench.app。
+# build_app.sh —— 编译 Swift 原生宿主并打包为双击即可启动的 Enroute.app。
 
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP_DIR="LifeWorkbench.app"
+APP_DIR="Enroute.app"
 BIN_DIR="$APP_DIR/Contents/MacOS"
 RES_DIR="$APP_DIR/Contents/Resources"
 
 mkdir -p "$BIN_DIR" "$RES_DIR"
 
-echo "[build] 正在编译 LifeWorkbench..."
-rm -f "$BIN_DIR/LifeWorkbench" ./LifeWorkbench
+echo "[build] 正在编译 Enroute..."
+rm -f "$BIN_DIR/Enroute" ./Enroute
 swiftc -O -framework Cocoa -framework WebKit -framework CoreGraphics \
-    macos/*.swift -o "$BIN_DIR/LifeWorkbench"
+    macos/*.swift -o "$BIN_DIR/Enroute"
 
-cp "$BIN_DIR/LifeWorkbench" ./LifeWorkbench
+cp "$BIN_DIR/Enroute" ./Enroute
 
 cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -25,15 +25,15 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
     <key>CFBundleDevelopmentRegion</key>
     <string>zh_CN</string>
     <key>CFBundleExecutable</key>
-    <string>LifeWorkbench</string>
+    <string>Enroute</string>
     <key>CFBundleIdentifier</key>
-    <string>local.xuhongyang.LifeWorkbench</string>
+    <string>local.xuhongyang.Enroute</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>人生工作台</string>
+    <string>在途</string>
     <key>CFBundleDisplayName</key>
-    <string>人生工作台</string>
+    <string>在途</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -50,4 +50,4 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
 </plist>
 EOF
 
-echo "[build] 已生成 $APP_DIR 与 ./LifeWorkbench"
+echo "[build] 已生成 $APP_DIR 与 ./Enroute"

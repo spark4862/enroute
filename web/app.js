@@ -1,4 +1,4 @@
-// web/app.js —— 人生工作台应用入口：状态汇总、模式切换、表单提交流程与轮询循环
+// web/app.js —— 在途 (Enroute) 应用入口：状态汇总、模式切换、表单提交流程与轮询循环
 
 (function () {
   const LW = (window.LW = window.LW || {});
@@ -521,7 +521,7 @@
     document.getElementById("btnQuitApp")?.addEventListener("click", () => {
       LW.showModal({
         badge: "退出确认",
-        title: "确认关闭人生工作台？",
+        title: "确认关闭在途？",
         bodyText: "退出后将停止应用和网页拦截，直到下次重新打开工作台。",
         actions: [
           { label: "取消", className: "btn secondary" },

@@ -1,4 +1,4 @@
-// main.swift —— 人生工作台 macOS 原生应用入口、后端进程托管、主窗口、菜单栏与 JS 桥接。
+// main.swift —— 在途 (Enroute) macOS 原生应用入口、后端进程托管、主窗口、菜单栏与 JS 桥接。
 
 import Cocoa
 import WebKit
@@ -260,7 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
             backing: .buffered,
             defer: false
         )
-        mainWindow.title = "人生工作台 · Life Workbench"
+        mainWindow.title = "在途 · Enroute"
         mainWindow.titlebarAppearsTransparent = true
         mainWindow.titleVisibility = .hidden
         mainWindow.backgroundColor = .windowBackgroundColor
@@ -370,7 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
         let alert = NSAlert()
-        alert.messageText = "人生工作台"
+        alert.messageText = "在途"
         alert.informativeText = message
         alert.addButton(withTitle: "好")
         alert.runModal()
