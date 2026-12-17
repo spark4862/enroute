@@ -49,6 +49,14 @@
     if (emBtn) {
       emBtn.classList.toggle("hidden", !data.strict_mode || em.active);
     }
+    const quickRestBtn = document.getElementById("btnQuickRest");
+    if (quickRestBtn) {
+      const inFocus = mode === "focus";
+      quickRestBtn.disabled = inFocus;
+      quickRestBtn.title = inFocus
+        ? "专注中请使用陪伴页的「暂停专注」或「结束本轮」"
+        : "进入休息模式（置顶且仅可用通讯软件）";
+    }
   }
 
   function renderAll(data) {
@@ -77,6 +85,9 @@
     LW.trips.updateTripPreviewUI();
     LW.companion.renderCompanion(data);
     LW.rules.renderRulesEditorIfNeeded(data);
+    if (state.selectedTab === "breathe") {
+      LW.breathe?.onRender?.(data);
+    }
 
     if (data.block_notice && data.block_notice.ts > state.lastBlockTs) {
       state.lastBlockTs = data.block_notice.ts;
@@ -219,7 +230,7 @@
       return openEmergencyPassModal();
     }
     if (action === "forced_rest" || action === "rest") {
-      return postModeTransition("/api/mode/rest", { reason: "主动强制休息", kind: "forced" }, "companion");
+      return postModeTransition("/api/mode/rest", { reason: "主动强制休息", kind: "forced" }, "companion").catch((err) => LW.showToast(err.message));
     }
     if (action === "go_dashboard") {
       LW.switchTab("dashboard");

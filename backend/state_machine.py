@@ -186,8 +186,15 @@ class WorkbenchEngine:
         now_ts = self._now() if ts is None else ts
         return now_ts < self.emergency_pass_until
 
-    def _emit_popup(self, kind: str, title: str, message: str, extra: dict[str, Any] | None = None) -> None:
-        now_ts = self._now()
+    def _emit_popup(
+        self,
+        kind: str,
+        title: str,
+        message: str,
+        extra: dict[str, Any] | None = None,
+        now: float | None = None,
+    ) -> None:
+        now_ts = self._now() if now is None else now
         self._pending_popup = {
             "id": int(now_ts * 1000),
             "kind": kind,
@@ -372,6 +379,7 @@ class WorkbenchEngine:
                     f"已连续专注工作 {cont_w_min} 分钟",
                     "建议起身喝水或远眺歇息 2 分钟。可先进入「工作暂歇 (Idle)」暂停计时且完整保留当前航程进度。",
                     {"continuous_minutes": cont_w_min, "can_pause_idle": True},
+                    now=ts,
                 )
 
         if self.active_trip is not None:
@@ -477,6 +485,7 @@ class WorkbenchEngine:
                         else None
                     ),
                 },
+                now=ts,
             )
 
     def _tick_play(self, dt: float, ts: float) -> None:
@@ -502,6 +511,7 @@ class WorkbenchEngine:
                 "play_expired",
                 f"连续娱乐已达 {max_cont_min} 分钟",
                 f"连续娱乐累计 {cont_min} 分钟，已切换为置顶冷却休息（仅可用通讯软件）。休息 {cooldown_min} 分钟或专注一轮后解锁。",
+                now=ts,
             )
         elif self.planned_seconds > 0 and self.active_seconds >= self.planned_seconds:
             used_min = int(round(self.active_seconds / 60.0))
@@ -514,6 +524,7 @@ class WorkbenchEngine:
                 "play_session_ended",
                 f"本轮 {used_min} 分钟娱乐已结束",
                 f"本轮小憩结束（连续已用 {cont_min}/{max_cont_min} 分钟），现在可以回到工作或继续申请剩余约 {rem_cont_min} 分钟连续娱乐。",
+                now=ts,
             )
 
     def _tick_rest(self, dt: float, ts: float) -> None:
@@ -688,11 +699,11 @@ class WorkbenchEngine:
             chosen_task_id: int | None = None
             chosen_title = (title or "").strip()
             if not chosen_title:
-                if last.get("title"):
-                    chosen_title = str(last["title"]).strip()
-                elif todo_tasks:
+                if todo_tasks:
                     chosen_title = str(todo_tasks[0]["title"]).strip()
                     chosen_task_id = int(todo_tasks[0]["id"])
+                elif last.get("title"):
+                    chosen_title = str(last["title"]).strip()
                 else:
                     chosen_title = "5 分钟热身专注" if warmup else "快速专注"
 
@@ -830,6 +841,10 @@ class WorkbenchEngine:
             self.tick(ts)
             if kind == "free":
                 strict_err = self._strict_leave_error("提前退出至自由休息")
+                if strict_err:
+                    return False, strict_err
+            elif self.mode == "focus":
+                strict_err = self._strict_leave_error("提前退出至强制休息")
                 if strict_err:
                     return False, strict_err
             self._lock_play_if_left_early("已达到连续娱乐上限")
@@ -1020,6 +1035,7 @@ class WorkbenchEngine:
                         "欢迎回来",
                         f"检测到你刚才离座休息了约 {max(1, away_sec // 60)} 分钟（已归入休息·Idle）。要继续专注「{prev['title']}」吗？",
                         {"can_resume": True, "prev_title": prev["title"], "prev_mode": prev["mode"]},
+                        now=ts,
                     )
                 else:
                     self.paused_before_idle = None
@@ -1029,6 +1045,7 @@ class WorkbenchEngine:
                         "欢迎回来",
                         f"刚才离座休息了约 {max(1, away_sec // 60)} 分钟（已归入休息·Idle）{extra_note}",
                         {"can_resume": False, "unlocked_cooldown": unlocked_here},
+                        now=ts,
                     )
 
     # --- Policy Evaluation & Enforcement ---
@@ -1161,8 +1178,10 @@ class WorkbenchEngine:
             domain = extract_domain(domain_or_url)
             if not domain:
                 return False, "无效域名"
+            if self.is_strict_locked():
+                return False, "严格锁生效中，不可直接放宽网页规则（如需临时使用请走紧急通行）"
             preset = self._get_preset(self.preset_id)
-            if not preset:
+            if not preset or preset.get("mode_scope") != "focus":
                 return False, "当前未处于专注预设中，无法直接加入预设白名单"
             if domain_matches(domain, self.cfg.get("global_blacklist_domains", [])):
                 return False, f"「{domain}」在全局娱乐黑名单中，请前往规则设置调整"

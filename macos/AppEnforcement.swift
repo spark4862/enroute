@@ -267,7 +267,7 @@ extension AppDelegate {
         }
         let fq = appMatches(appName, rules: policy.force_quit_apps)
 
-        if policy.mode == "standby" || policy.mode == "rest" || policy.mode == "idle" {
+        if policy.mode == "rest" {
             return (appMatches(appName, rules: policy.comms_apps), fq)
         }
 

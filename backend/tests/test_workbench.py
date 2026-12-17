@@ -410,6 +410,80 @@ class TestWorkbenchEngine(unittest.TestCase):
         self.assertEqual(outs[1], "http://127.0.0.1:3000/page")
         self.assertEqual(outs[2:], ["", "", "", "", "", ""])
 
+    def test_state_machine_invariants_strict_lock_manual_idle_popup_ttl_warmup_and_quick_focus_todo(self) -> None:
+        # 1) start_quick_focus 优先取待办清单第 1 项，而非上次专注标题
+        self.engine.start_focus("coding", "旧的上次题目", 25)
+        self.engine.stop_to_standby()
+        self.db.create_task("较早待办任务", preset_id="coding", estimated_minutes=20)
+        top_task = self.db.create_task("待办第一项任务", preset_id="coding", estimated_minutes=30)
+        self.assertEqual(self.db.list_tasks(include_done=False)[0]["id"], top_task["id"])
+        ok_q, _ = self.engine.start_quick_focus(minutes=25, warmup=False)
+        self.assertTrue(ok_q)
+        self.assertEqual(self.engine.title, "待办第一项任务")
+        self.assertEqual(self.engine.task_id, top_task["id"])
+        self.engine.stop_to_standby()
+
+        # 2) 严格锁期间拦截 start_play / start_rest(free|forced) / allow_domain / allow_app
+        self.engine.update_config({"strict_mode": True})
+        ok_f, _ = self.engine.start_focus("writing", "严格专注不变量测试", 25)
+        self.assertTrue(ok_f)
+        self.assertTrue(self.engine.is_strict_locked())
+
+        self.assertFalse(self.engine.start_play(5)[0])
+        self.assertFalse(self.engine.start_rest(kind="free")[0])
+        self.assertFalse(self.engine.start_rest(kind="forced")[0])
+        self.assertFalse(self.engine.allow_domain_in_current_preset("https://news.ycombinator.com")[0])
+        self.assertFalse(self.engine.allow_app_in_current_preset("Raycast")[0])
+
+        # 3) 手动暂停专注 (_manual_idle) 不得被键鼠活动自动踢回自由休息
+        ok_pause, _ = self.engine.pause_work_to_idle()
+        self.assertTrue(ok_pause)
+        self.assertEqual(self.engine.mode, "rest")
+        self.assertEqual(self.engine.rest_kind, "idle")
+        self.assertTrue(self.engine._manual_idle)
+        for _ in range(3):
+            self.clock.advance(5)
+            self.engine.report_hid_idle(0.5, screen_locked=False)
+        self.assertEqual(self.engine.mode, "rest")
+        self.assertEqual(self.engine.rest_kind, "idle")
+        self.assertTrue(self.engine.get_policy()["can_resume_idle"])
+        ok_res, _ = self.engine.resume_from_idle(True)
+        self.assertTrue(ok_res)
+        self.assertEqual(self.engine.mode, "focus")
+        self.assertFalse(self.engine._manual_idle)
+
+        # 关闭严格锁需在非锁定态：先走完专注以测试 20s 弹窗 TTL（多端并发轮询不丢）
+        for _ in range(155):
+            if self.engine.mode != "focus":
+                break
+            self.clock.advance(10)
+            self.engine.tick()
+        self.assertEqual(self.engine.mode, "rest")
+        pol1 = self.engine.get_policy()
+        pol2 = self.engine.get_policy()
+        self.assertIsNotNone(pol1["popup"])
+        self.assertEqual(pol1["popup"]["id"], pol2["popup"]["id"])
+        self.clock.advance(25)
+        pol3 = self.engine.get_policy()
+        self.assertIsNone(pol3["popup"])
+
+        # 4) 热身标志 (is_warmup / warmup_upgraded) 跨手动 Idle 与跨午夜 rollover 必须保留，退出专注后清零
+        self.engine.update_config({"strict_mode": False})
+        ok_w, _ = self.engine.start_focus("coding", "热身保留测试", 5, is_warmup=True)
+        self.assertTrue(ok_w)
+        self.assertTrue(self.engine.is_warmup)
+        self.engine.pause_work_to_idle()
+        self.assertFalse(self.engine.is_warmup)
+        self.engine.resume_from_idle(True)
+        self.assertTrue(self.engine.is_warmup)
+        self.clock.advance(86400)  # 跨午夜 rollover
+        self.engine.tick()
+        self.assertEqual(self.engine.mode, "focus")
+        self.assertTrue(self.engine.is_warmup)
+        self.engine.stop_to_standby()
+        self.assertFalse(self.engine.is_warmup)
+        self.assertFalse(self.engine.warmup_upgraded)
+
 
 class TestWorkbenchHTTPAPI(unittest.TestCase):
     def test_api_requires_shared_secret(self) -> None:

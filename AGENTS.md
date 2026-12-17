@@ -5,7 +5,8 @@
 ## 1. 核心状态机硬性约束（`backend/state_machine.py`）
 
 - **三态模型**：仅允许 `rest` / `focus` / `play` 三种顶层 `mode`，不得新增顶层模式；休息子状态统一通过 `rest_kind`（`free` / `forced` / `cooldown` / `idle`）表达。
-- **严格锁入口一致性**：开启 `strict_mode` 且处于未完成的 `focus`、`rest(forced)` 或 `rest(cooldown)` 时，`stop_to_standby()`、`start_play()`、`start_rest(kind="free")` **必须**统一调用 `_strict_leave_error()` 拦截；唯一合法提前暂离路径为 `pause_work_to_idle()`（仅限 `focus`）或 `request_emergency_pass()`（填理由、不扣娱乐额度）。
+- **严格锁入口一致性**：开启 `strict_mode` 且处于未完成的 `focus`、`rest(forced)` 或 `rest(cooldown)` 时，`stop_to_standby()`、`start_play()`、`start_rest(kind="free")` 与 `focus` 期间的 `start_rest(kind="forced")` **必须**统一调用 `_strict_leave_error()` 拦截，`allow_app_in_current_preset()` 与 `allow_domain_in_current_preset()` **必须**受 `is_strict_locked()` 保护；唯一合法提前暂离路径为 `pause_work_to_idle()`（仅限 `focus`）或 `request_emergency_pass()`（填理由、不扣娱乐额度）。
+- **默认专注题目统一**：工作台表单与 `start_quick_focus()` 未显式输入题目时，**必须**优先取待办清单第 1 项未完成任务（`todo_tasks[0]`），无待办时再回退到 `last_focus_meta["title"]`。
 - **会话标记清理与恢复**：
   - `_open_session()` 切入非 `focus` 模式时，**必须**归零 `is_warmup` 与 `warmup_upgraded`，防止热身标记跨状态泄漏。
   - `_snapshot_current_state()`、Idle 恢复（`resume_from_idle`）与跨午夜 rollover（`tick`）**必须**同步保存/恢复 `is_warmup` 与 `warmup_upgraded`。

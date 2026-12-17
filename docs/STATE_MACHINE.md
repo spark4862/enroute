@@ -38,6 +38,8 @@
      - `stop_to_standby()`
      - `start_play()`
      - `start_rest(kind="free")`
+     - `focus` 期间的 `start_rest(kind="forced")`（同时前端侧边栏 `#btnQuickRest` 在 `focus` 期间禁用）
+   - `allow_app_in_current_preset()` 与 `allow_domain_in_current_preset()` 均受 `is_strict_locked()` 与 `mode_scope == "focus"` 保护，严格锁期间不得直接放宽应用或域名白名单。
    - 严格锁期间允许的动作：
      - 从 `focus` 切入 `pause_work_to_idle()`（护眼暂歇，保留航程与剩余时长）。
      - 通过 `request_emergency_pass()` 申请限时紧急通行（不扣娱乐额度，强制记录理由）。
@@ -60,13 +62,16 @@
    - 动鼠标退出自动离座 `rest(idle)` 进入 `rest(free)` 时，只要 `paused_before_idle.mode == "focus"`，`can_resume_idle` 保持为真；前端不自动跳离陪伴页，且在陪伴页与驾驶舱顶部同时保留「恢复原专注」入口。
    - 用户手动点击「暂停专注」（`pause_work_to_idle`）会置 `_manual_idle = True`，**不得**被 `report_hid_idle(idle_seconds < 5)` 误判为自动返回并退出，只能由用户显式点击「恢复原专注」或切换其他模式离开。
 
+5. **默认专注题目优先级统一（工作台与 `start_quick_focus()`）**：
+   - 未显式输入专注题目时，工作台表单与 `start_quick_focus()` 均优先取待办清单第 1 项未完成任务（`todo_tasks[0]` 并绑定 `task_id`）；若无待办任务，再回退到 `last_focus_meta["title"]`，最后兜底为默认标题。
+
 ## 3. 前端 1 秒轮询与状态所有权（`web/`）
 
 `web/app.js` 每 1000ms 拉取 `/api/status` 与 `/api/policy` 并调用 `renderAll(dash)`。为避免轮询与用户交互互相打架，所有界面字段按所有权分为两类：
 
 | 所有权分类 | 典型 DOM / 状态 | 刷新策略 |
 | :--- | :--- | :--- |
-| **服务端驱动** | 顶部计时器、KPI 卡片、娱乐额度条、陪伴地图进度、拦截日志、按钮禁用态（如 `btnStartPlay` 须同步检查 `strict_locked_now`） | 每次 `renderAll()` 直接以服务端返回值覆盖 |
+| **服务端驱动** | 顶部计时器、KPI 卡片、娱乐额度条、陪伴地图进度、拦截日志、正念呼吸决策页上下文（`breathe.js:onRender`）、按钮禁用态（`btnStartPlay` 须同步检查 `strict_locked_now`，`btnQuickRest` 在 `focus` 中禁用） | 每次 `renderAll()` 直接以服务端返回值覆盖 |
 | **用户草稿态** | `#presetEditorForm`、`#globalConfigForm`、`#tripGoalInput`、`#focusTitleInput`、`#focusMinutesInput` | **严禁无条件覆盖**。表单必须维护 `dirty` 标记（`rules_editor.js` 的 `presetDirty`/`globalDirty`、`trip_planner.js` 的 `tripGoalDirty`），仅在保存成功、切换对象或行程 ID 变化时同步服务端值 |
 
 ### 成对控件单一真相原则

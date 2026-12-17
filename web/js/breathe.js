@@ -323,16 +323,19 @@
     }
 
     const btnWarmup = el("btnBreatheDecWarmup");
+    const btnRest = el("btnBreatheDecRest");
     const fTitle = el("bDecFocusTitle");
     const fSub = el("bDecFocusSub");
     if (data.mode === "focus") {
       btnWarmup?.classList.add("hidden");
       if (fTitle) fTitle.textContent = `⚡ 回到当前专注：${data.title || "进行中"}`;
       if (fSub) fSub.textContent = `本轮还剩 ${LW.fmtClock(data.remaining_seconds)}，直接切回陪伴地图继续`;
+      if (btnRest) btnRest.textContent = "📋 返回工作台（保持专注）";
     } else {
       btnWarmup?.classList.remove("hidden");
       if (fTitle) fTitle.textContent = "⚡ 直接开始专注 25 分钟";
-      if (fSub) fSub.textContent = "沿用上次预设与在途行程，立刻进入状态";
+      if (fSub) fSub.textContent = "优先拉起待办第 1 项并沿用在途行程，立刻进入状态";
+      if (btnRest) btnRest.textContent = "☕ 先继续休息";
     }
 
     const playHint = el("bDecPlayHint");
@@ -451,6 +454,12 @@
     }
   }
 
+  function onRender(data) {
+    if (bstate.stage === "done" && data) {
+      renderDecisionContext(data);
+    }
+  }
+
   function onLeave() {
     if (bstate.stage === "running") {
       bstate.stage = "paused";
@@ -542,5 +551,5 @@
     });
   }
 
-  LW.breathe = { bindBreathe, onEnter, onLeave, renderDecisionContext };
+  LW.breathe = { bindBreathe, onEnter, onLeave, onRender, renderDecisionContext };
 })();
