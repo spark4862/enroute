@@ -218,6 +218,21 @@
     return num;
   };
 
+  LW.syncPlayDurationChips = function (mins) {
+    const val = Number(mins);
+    document.querySelectorAll('.dur-chip[data-target="play"]').forEach((c) => {
+      c.classList.toggle("active", Number(c.dataset.min) === val);
+    });
+  };
+
+  LW.setPlayMinutes = function (mins) {
+    const num = Math.max(1, Math.min(120, Number(mins) || 15));
+    const input = document.getElementById("playMinutesInput");
+    if (input) input.value = String(num);
+    LW.syncPlayDurationChips(num);
+    return num;
+  };
+
   LW.bindSegGroup = function (containerSelector, attrName, onSelect) {
     const buttons = document.querySelectorAll(`${containerSelector} .seg-btn`);
     buttons.forEach((btn) => {

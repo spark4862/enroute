@@ -5,6 +5,7 @@
   const state = LW.state;
   let recDebounce = null;
   let hwDebounce = null;
+  let tripGoalDirty = false;
 
   async function refreshHighwayPreview() {
     if (!state.catalog) return;
@@ -261,13 +262,17 @@
     document.getElementById("panelHsr").classList.toggle("hidden", isContinue || state.vehicleType !== "hsr");
     document.getElementById("panelHighway").classList.toggle("hidden", isContinue || state.vehicleType !== "highway");
 
+    document.querySelectorAll("#relayModeSelector .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.relay === state.relayMode);
+    });
+
     document.querySelectorAll("#vehicleSelector .seg-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.vehicle === state.vehicleType);
       b.disabled = isContinue;
     });
 
     const goalInput = document.getElementById("tripGoalInput");
-    if (goalInput && !goalInput.matches(":focus")) {
+    if (goalInput && !tripGoalDirty && !goalInput.matches(":focus")) {
       if (isContinue && state.data?.active_trip) {
         goalInput.value = state.data.active_trip.goal_title || "";
       }
@@ -388,6 +393,9 @@
     ["hwFromCity", "hwToCity", "hwSpeedInput", "hwCorridorSelect", "hwCruiseSpeedInput"].forEach((id) => {
       document.getElementById(id)?.addEventListener("change", scheduleHighwayPreview);
     });
+    document.getElementById("tripGoalInput")?.addEventListener("input", () => {
+      tripGoalDirty = true;
+    });
     document.getElementById("focusMinutesInput")?.addEventListener("input", (e) => {
       state.userPickedFocusMinutes = true;
       LW.syncFocusDurationChips(e.target.value);
@@ -415,5 +423,6 @@
     updateTripPreviewUI,
     buildTripSpecForSubmit,
     bindTripPlanner,
+    resetGoalDirty: () => { tripGoalDirty = false; },
   };
 })();

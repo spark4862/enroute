@@ -3,6 +3,8 @@
 (function () {
   const LW = (window.LW = window.LW || {});
   const state = LW.state;
+  let presetDirty = false;
+  let globalDirty = false;
 
   const getAppRuleType = (p) => p?.app_rule_type || p?.rule_type || "whitelist";
   const getWebRuleType = (p) => p?.web_rule_type || p?.rule_type || "whitelist";
@@ -96,13 +98,22 @@
       extDrawer.open = !data.extension_connected;
     }
     const activeEl = document.activeElement;
-    if (state.selectedTab !== "rules" || !activeEl || !activeEl.closest("#view-rules")) {
+    if (!presetDirty && (!activeEl || !activeEl.closest("#presetEditorForm"))) {
       fillPresetForm(presets.find((p) => p.id === state.editingPresetId));
+    }
+    if (!globalDirty && (!activeEl || !activeEl.closest("#globalConfigForm"))) {
       fillGlobalForm(data.config);
     }
   }
 
   function bindRulesEditor(renderAllFn) {
+    const markPresetDirty = () => { presetDirty = true; };
+    const markGlobalDirty = () => { globalDirty = true; };
+    document.getElementById("presetEditorForm")?.addEventListener("input", markPresetDirty);
+    document.getElementById("presetEditorForm")?.addEventListener("change", markPresetDirty);
+    document.getElementById("globalConfigForm")?.addEventListener("input", markGlobalDirty);
+    document.getElementById("globalConfigForm")?.addEventListener("change", markGlobalDirty);
+
     document.getElementById("focusPresetSelect")?.addEventListener("change", () => {
       if (state.data) renderFocusPresetOptions(state.data);
     });
@@ -110,6 +121,7 @@
     document.getElementById("presetEditorTabs")?.addEventListener("click", (e) => {
       const tab = e.target.closest("[data-preset-id]");
       if (!tab) return;
+      presetDirty = false;
       state.editingPresetId = tab.dataset.presetId;
       fillPresetForm((state.data?.presets || []).find((x) => x.id === state.editingPresetId));
       renderRulesEditorIfNeeded(state.data);
@@ -126,6 +138,7 @@
         color: "#38bdf8", default_minutes: 25,
       });
       const res = await LW.api("/api/config", { method: "POST", body: JSON.stringify({ presets }) });
+      presetDirty = false;
       state.editingPresetId = id;
       LW.notifyNative({ type: "refreshPolicy" });
       renderAllFn(res.status);
@@ -155,6 +168,7 @@
         };
       });
       const res = await LW.api("/api/config", { method: "POST", body: JSON.stringify({ presets }) });
+      presetDirty = false;
       LW.notifyNative({ type: "refreshPolicy" });
       renderAllFn(res.status);
       LW.showToast("预设方案已保存并生效", "info");
@@ -168,6 +182,7 @@
       }
       const presets = state.data.presets.filter((p) => p.id !== state.editingPresetId);
       const res = await LW.api("/api/config", { method: "POST", body: JSON.stringify({ presets }) });
+      presetDirty = false;
       state.editingPresetId = presets[0]?.id || null;
       LW.notifyNative({ type: "refreshPolicy" });
       renderAllFn(res.status);
@@ -204,6 +219,7 @@
             },
           }),
         });
+        globalDirty = false;
         LW.notifyNative({ type: "refreshPolicy" });
         renderAllFn(res.status);
         LW.showToast("全局规则与额度设置已保存", "info");

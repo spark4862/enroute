@@ -62,6 +62,7 @@
     }
 
     if (prevActiveId !== newActiveId) {
+      LW.trips?.resetGoalDirty?.();
       if (data.active_trip) {
         state.relayMode = "continue";
         state.vehicleType = data.active_trip.vehicle_type;
@@ -310,6 +311,7 @@
       }),
     });
     state.selectedTaskId = null;
+    LW.trips?.resetGoalDirty?.();
     LW.notifyNative({ type: "refreshPolicy" });
     renderAll(res.status);
     LW.switchTab("companion");
@@ -454,10 +456,13 @@
           if (state.vehicleType === "highway" && state.highwayMode === "cruise") LW.trips.scheduleHighwayPreview();
           LW.trips.scheduleRecommendations(min);
         } else {
-          document.querySelectorAll(`.dur-chip[data-target="${target}"]`).forEach((c) => c.classList.toggle("active", c === chip));
-          document.getElementById("playMinutesInput").value = min;
+          LW.setPlayMinutes(min);
         }
       });
+    });
+
+    document.getElementById("playMinutesInput")?.addEventListener("input", (e) => {
+      LW.syncPlayDurationChips(e.target.value);
     });
 
     document.getElementById("focusForm")?.addEventListener("submit", async (e) => {

@@ -223,7 +223,8 @@
     document.getElementById("playQuotaDetail").textContent = q.play_locked
       ? q.play_lock_reason
       : `今日剩余 ${LW.fmtMinutes(q.remaining_seconds)} ｜ 本轮连续 ${LW.fmtMinutes(q.continuous_used_seconds)} / ${LW.fmtMinutes(q.max_continuous_seconds)}（仅累计满上限才冷却）`;
-    document.getElementById("btnStartPlay").disabled = q.play_locked || capMin < 1 || data.mode === "play";
+    document.getElementById("btnStartPlay").disabled =
+      q.play_locked || capMin < 1 || data.mode === "play" || Boolean(data.strict_locked_now);
 
     renderTasks(data);
     renderDomainStats(data);

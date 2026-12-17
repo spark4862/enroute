@@ -172,6 +172,8 @@ class WorkbenchEngine:
             "visual_theme": self.visual_theme,
             "planned_seconds": self.planned_seconds,
             "active_seconds": self.active_seconds,
+            "is_warmup": self.is_warmup,
+            "warmup_upgraded": self.warmup_upgraded,
         }
 
     def is_strict_locked(self) -> bool:
@@ -244,6 +246,9 @@ class WorkbenchEngine:
     ) -> None:
         self.mode = mode
         self.rest_kind = rest_kind if mode == "rest" else ""
+        if mode != "focus":
+            self.is_warmup = False
+            self.warmup_upgraded = False
         self.preset_id = preset_id
         self.task_id = task_id
         self.title = title
@@ -325,6 +330,9 @@ class WorkbenchEngine:
                 self._clear_play_cooldown()
                 self._auto_compact_if_needed(ts)
                 self._open_session(snap["mode"], snap["preset_id"], snap["task_id"], snap["title"], snap["visual_theme"], rem_plan, ts, rest_kind=snap["rest_kind"])
+                if snap["mode"] == "focus":
+                    self.is_warmup = bool(snap.get("is_warmup", False))
+                    self.warmup_upgraded = bool(snap.get("warmup_upgraded", False))
                 return
 
             if dt <= 0 or dt > 30:
@@ -760,6 +768,16 @@ class WorkbenchEngine:
                 self.active_trip["stop_logs"] = logs
             return updated_sess
 
+    def _strict_leave_error(self, target_desc: str) -> str | None:
+        """严格锁生效时校验是否允许提前离开当前 focus / forced / cooldown 状态。"""
+        if not self.cfg.get("strict_mode"):
+            return None
+        if self.mode == "rest" and self.rest_kind in ("cooldown", "forced"):
+            return f"严格锁生效中：休息锁定期间不可{target_desc}，需等待冷却结束或使用「紧急通行」"
+        if self.mode == "focus" and self.planned_seconds > 0 and self.active_seconds < self.planned_seconds - 1:
+            return f"严格锁生效中：专注尚未结束，不可{target_desc}；如需护眼休息请点「工作暂歇 (Idle)」，紧急事务请申请「紧急通行」"
+        return None
+
     def start_play(
         self,
         duration_minutes: int,
@@ -770,6 +788,10 @@ class WorkbenchEngine:
         with self._lock:
             ts = self._now() if now is None else now
             self.tick(ts)
+
+            strict_err = self._strict_leave_error("切换至娱乐模式")
+            if strict_err:
+                return False, strict_err
 
             if self.play_locked:
                 return False, self.play_lock_reason or "请先休息冷却或专注一轮后再申请娱乐"
@@ -801,6 +823,10 @@ class WorkbenchEngine:
         with self._lock:
             ts = self._now() if now is None else now
             self.tick(ts)
+            if kind == "free":
+                strict_err = self._strict_leave_error("提前退出至自由休息")
+                if strict_err:
+                    return False, strict_err
             self._lock_play_if_left_early("已达到连续娱乐上限")
             if self.play_locked:
                 target_kind, cooldown_sec, clean_reason = self._next_rest_target()
@@ -823,11 +849,9 @@ class WorkbenchEngine:
             ts = self._now() if now is None else now
             self.tick(ts)
 
-            if self.cfg.get("strict_mode"):
-                if self.mode == "rest" and self.rest_kind in ("cooldown", "forced"):
-                    return False, "严格锁生效中：休息锁定期间不可提前退出置顶，需等待冷却结束或用「紧急通行」"
-                if self.mode == "focus" and self.planned_seconds > 0 and self.active_seconds < self.planned_seconds - 1:
-                    return False, "严格锁生效中：专注尚未结束，如需护眼休息请点「工作暂歇 (Idle)」，紧急事务请申请「紧急通行」"
+            strict_err = self._strict_leave_error("提前退出")
+            if strict_err:
+                return False, strict_err
 
             if self.mode == "focus" and self.session_id is not None:
                 min_eff_min = max(0, int(self._quotas().get("min_effective_focus_minutes", 10)))
@@ -912,6 +936,8 @@ class WorkbenchEngine:
                 remaining_plan = max(60, int(saved["planned_seconds"] - saved["active_seconds"])) if saved["planned_seconds"] > 0 else 0
                 if saved["mode"] == "focus":
                     self._open_session("focus", saved["preset_id"], saved["task_id"], saved["title"], saved["visual_theme"], remaining_plan, ts)
+                    self.is_warmup = bool(saved.get("is_warmup", False))
+                    self.warmup_upgraded = bool(saved.get("warmup_upgraded", False))
                     return True, f"已恢复专注：{saved['title']}"
                 if saved["mode"] == "play" and not self.play_locked:
                     self._open_session("play", saved["preset_id"], None, saved["title"], saved["visual_theme"], remaining_plan, ts)
