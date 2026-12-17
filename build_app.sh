@@ -27,7 +27,7 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
     <key>CFBundleExecutable</key>
     <string>Enroute</string>
     <key>CFBundleIdentifier</key>
-    <string>local.xuhongyang.Enroute</string>
+    <string>app.enroute.desktop</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
