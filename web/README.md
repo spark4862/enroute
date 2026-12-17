@@ -16,7 +16,7 @@
 
 1. `js/core.js` — 全局状态 `LW.state`、线性 SVG 图标库 `LW.icon`、带 `X-Workbench-Secret` 的 API 请求封装、Modal、Toast、Tabs 与主题切换。
 2. `js/geo_proj.js` — Web Mercator 投影、WGS-84 ↔ GCJ-02 坐标转换、中国国界判断，以及按需懒加载离线矢量底图 `world_map.js`（约 1.86 MB，仅在关闭在线瓦片或在线瓦片加载失败时才拉取）。
-3. `js/tile_layer.js` — 在线瓦片加载、LRU 缓存与失败回退通知（国内段 `amap_vec`/`amap_sat` 自动对齐 GCJ-02；境外段无缝切换国际底图）。
+3. `js/tile_layer.js` — 在线瓦片加载、LRU 缓存与失败回退通知（国内段 `amap_vec`/`amap_sat` 自动对齐 GCJ-02；境外段无缝切换 Esri `World_Street_Map` 全球路网与 `World_Imagery` + `World_Boundaries_and_Places` 卫星标注底图）。
 4. `js/map_overlay.js` — 画布上的铁路网、路网轨迹、参考城市、枢纽气泡及载具（民航/高铁/公路）矢量绘制。
 5. `js/ambient.js` — 纯 Web Audio API 旅途白噪音合成器（客舱巡航 / 高铁铁轨随机轨缝声 / 雨夜高速 / 林间细雨；支持随载具自动切轨、专注自动续播与抵达提示音）。
 6. `flight_map.js` — 地图相机（`fit` / `follow` / `manual`、320ms 切换缓动、`follow` 模式 1px 死区缓存）、静态底图离屏缓存、全量坐标哈希与全画布主渲染管线 `renderTransportMap`。

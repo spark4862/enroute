@@ -240,7 +240,7 @@
     if (routeOutside || G.outOfChinaGcjArea(cLon, cLat)) {
       return req === "amap_sat"
         ? { frameStyle: "esri_sat", useGcj: false, isDark: true }
-        : { frameStyle: "voyager", useGcj: false, isDark: false };
+        : { frameStyle: "esri_street", useGcj: false, isDark: false };
     }
     return { frameStyle: req, useGcj: true, isDark: req === "amap_sat" };
   }
@@ -333,6 +333,10 @@
         if (styleInfo.frameStyle === "amap_sat") {
           const ok = T.drawTileWithFallback(ctx, "amap_sat_base", zTile, tx, ty, uvToScreen);
           T.drawTileWithFallback(ctx, "amap_sat_label", zTile, tx, ty, uvToScreen);
+          if (ok) rendered++;
+        } else if (styleInfo.frameStyle === "esri_sat") {
+          const ok = T.drawTileWithFallback(ctx, "esri_sat", zTile, tx, ty, uvToScreen);
+          T.drawTileWithFallback(ctx, "esri_sat_label", zTile, tx, ty, uvToScreen);
           if (ok) rendered++;
         } else if (T.drawTileWithFallback(ctx, styleInfo.frameStyle, zTile, tx, ty, uvToScreen)) {
           rendered++;

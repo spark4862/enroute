@@ -10,7 +10,6 @@
 
   function buildTileUrl(style, z, x, y) {
     const sAmap = ((x + y) % 4) + 1;
-    const sCarto = ["a", "b", "c", "d"][(x + y) % 4];
     switch (style) {
       case "amap_vec":
         return `https://wprd0${sAmap}.is.autonavi.com/appmaptile?x=${x}&y=${y}&z=${z}&lang=zh_cn&size=1&scl=2&style=7`;
@@ -19,10 +18,15 @@
       case "amap_sat_label":
         return `https://wprd0${sAmap}.is.autonavi.com/appmaptile?x=${x}&y=${y}&z=${z}&lang=zh_cn&size=1&scl=2&style=8&ltype=11`;
       case "esri_sat":
-        return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
-      case "voyager":
+        return "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+          .replace("{z}", z).replace("{y}", y).replace("{x}", x);
+      case "esri_sat_label":
+        return "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
+          .replace("{z}", z).replace("{y}", y).replace("{x}", x);
+      case "esri_street":
       default:
-        return `https://${sCarto}.basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}@2x.png`;
+        return "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}"
+          .replace("{z}", z).replace("{y}", y).replace("{x}", x);
     }
   }
 

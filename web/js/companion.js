@@ -335,8 +335,8 @@
         const style = btn.dataset.mapstyle;
         window.setMapTileStyle?.(style);
         const names = {
-          amap_vec: "标准中文高清地图（自动对齐坐标）",
-          amap_sat: "高清卫星实景 + 路网标注",
+          amap_vec: "标准路网地图（境内外自动适配）",
+          amap_sat: "高清卫星实景 + 国界路网标注",
         };
         LW.showToast(`已切换：${names[style] || style}`, "info");
         redrawIfActive();
