@@ -1,6 +1,6 @@
 # Backend 模块指南
 
-`backend/` 使用 Python 3.10+ 标准库实现（零第三方依赖），负责 HTTP 接口服务、三态状态机调度、规则匹配、SQLite 存储与冷热分层压缩。
+`backend/` 使用 Python 3.10+ 标准库实现（零第三方依赖），负责 HTTP 接口服务、三态状态机调度、规则匹配、SQLite 存储与冷热分层压缩。状态机转换规则与严格锁不变量详见 [../docs/STATE_MACHINE.md](../docs/STATE_MACHINE.md)。
 
 ---
 

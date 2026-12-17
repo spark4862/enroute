@@ -2,7 +2,7 @@
 
 ## 一、 Web 界面模块 (`web/`)
 
-界面采用原生 Vanilla JS + CSS 设计系统（**Linear / Things 3 极简桌面风格**），无构建工具依赖，由后端 `server.py` 静态托管并携带 `Cache-Control: no-store`。
+界面采用原生 Vanilla JS + CSS 设计系统（**Linear / Things 3 极简桌面风格**），无构建工具依赖，由后端 `server.py` 静态托管并携带 `Cache-Control: no-store`。1 秒轮询与表单所有权规范详见 [../docs/STATE_MACHINE.md](../docs/STATE_MACHINE.md)。
 
 ### 样式层级（按加载顺序）
 

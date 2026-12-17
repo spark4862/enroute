@@ -22,6 +22,7 @@ life-workbench/
 ```
 
 详细模块说明见：
+- 状态机与跨端不变量规范：[docs/STATE_MACHINE.md](docs/STATE_MACHINE.md)（Agent 修改前必读：[AGENTS.md](AGENTS.md)）
 - 后端架构与接口文档：[backend/README.md](backend/README.md)
 - 前端模块与样式层级：[web/README.md](web/README.md)
 - macOS 原生宿主说明：[macos/README.md](macos/README.md)
